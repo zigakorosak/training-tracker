@@ -8,6 +8,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -551,97 +560,200 @@ private fun asksResult(p: PrescribedLine): Boolean {
 @Composable
 private fun boxed() = Modifier.border(hairline, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 8.dp)
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ResultSheet(vm: SessionViewModel, s: Screen.Session, st: Step, onClose: () -> Unit) {
     val p = s.next.lines[st.line]
     val e = s.lines[st.line].sets[st.set]
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    var load by remember(st) { mutableStateOf(e.load) }
-    var value by remember(st) { mutableStateOf(e.value) }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val withLoad = hasLoad(p)
-    val needsLoad = withLoad && load.isBlank()
     val target = p.sets?.targetFor(st.set)
     val typed = target is Target.Myo || target is Target.Complex // "13+5+3": typed, not picked
-    fun save(v: String = value) {
-        vm.complete(st.line, st.set, load.trim(), v.trim())
+    val (lo, hi) = when (target) {
+        is Target.Reps -> target.reps to target.reps
+        is Target.Stages -> target.low to target.high
+        else -> null to null
+    }
+
+    // weight: a number on the wheel, or text for loads like "bw+10"
+    val plannedKg = e.load.toDoubleOrNull()
+    val noPlan = withLoad && e.load.isBlank()
+    val lastKg = (p.last?.line?.result?.loads?.firstOrNull() as? Load.Fixed)?.values?.firstOrNull()
+    var kg by remember(st) { mutableStateOf(plannedKg ?: lastKg ?: 20.0) }
+    var loadText by remember(st) { mutableStateOf(e.load) }
+    val wheelLoad = withLoad && (plannedKg != null || noPlan)
+    var reps by remember(st) { mutableStateOf(e.value.toIntOrNull() ?: lo ?: 5) }
+    var value by remember(st) { mutableStateOf(e.value) }
+
+    val load = if (!withLoad) "" else if (wheelLoad) fmtNum(kg) else loadText.trim()
+    val result = if (typed) value.trim() else "$reps"
+    fun save() {
+        vm.complete(st.line, st.set, load, result)
         scope.launch { sheet.hide() }.invokeOnCompletion { onClose() }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onClose,
-        sheetState = sheet,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = sheet, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
             Text(p.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Text(
                 "Set ${st.set + 1} of ${s.lines[st.line].sets.size}  ·  target ${targetText(p).substringAfter("× ")}",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium, color = muted,
             )
 
             if (withLoad) {
                 Spacer(Modifier.height(20.dp))
-                Text("Weight", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                val step = p.jump ?: 2.5
-                val kg = load.toDoubleOrNull()
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (kg != null) OutlinedIconButton(onClick = { load = fmtNum((kg - step).coerceAtLeast(0.0)) }) { Text("−", style = MaterialTheme.typography.titleLarge) }
-                    val weightFocus = remember { FocusRequester() }
-                    NumberField(load, { load = it }, "kg", Modifier.weight(1f).padding(horizontal = 12.dp).then(boxed()), large = true, focus = weightFocus)
-                    // nothing planned: straight to typing it
-                    LaunchedEffect(st) { if (load.isBlank()) runCatching { weightFocus.requestFocus() } }
-                    if (kg != null) OutlinedIconButton(onClick = { load = fmtNum(kg + step) }) { Text("+", style = MaterialTheme.typography.titleLarge) }
+                Text("Weight (kg)", style = MaterialTheme.typography.labelLarge, color = muted)
+                if (noPlan) Text("No planned weight: set what you lifted", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                Spacer(Modifier.height(6.dp))
+                if (wheelLoad) {
+                    NumberWheel(kg, { kg = it }, step = p.jump ?: 2.5, max = maxOf(300.0, kg * 2))
+                } else {
+                    NumberField(loadText, { loadText = it }, "load", Modifier.fillMaxWidth().then(boxed()), large = true)
                 }
             }
 
             Spacer(Modifier.height(20.dp))
-            Text(if (typed) "Reps (activation + mini-sets: 12+4+3)" else "Reps done", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(8.dp))
+            Text(if (typed) "Reps (activation + mini-sets: 12+4+3)" else "Reps done", style = MaterialTheme.typography.labelLarge, color = muted)
+            Spacer(Modifier.height(6.dp))
             if (typed) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    NumberField(value, { value = it }, valueLabel(p), Modifier.weight(1f).then(boxed()), large = true)
-                    Spacer(Modifier.width(12.dp))
-                    Button(onClick = { save() }, enabled = value.isNotBlank() && !needsLoad) { Text("Save") }
-                }
+                NumberField(value, { value = it }, valueLabel(p), Modifier.fillMaxWidth().then(boxed()), large = true)
             } else {
-                // one tap on the number saves the set; the planned number is filled in
-                val (lo, hi) = when (target) {
-                    is Target.Reps -> target.reps to target.reps
-                    is Target.Stages -> target.low to target.high
-                    else -> (value.toIntOrNull() ?: 5).let { it to it }
-                }
-                val planned = value.toIntOrNull()
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (n in (lo - 4).coerceAtLeast(1)..hi + 2) {
-                        val hit = n >= lo
-                        if (n == planned) {
-                            Button(onClick = { save("$n") }, enabled = !needsLoad, modifier = Modifier.size(56.dp), contentPadding = PaddingValues(0.dp)) {
-                                Text("$n", style = MaterialTheme.typography.titleMedium)
-                            }
-                        } else {
-                            OutlinedButton(
-                                onClick = { save("$n") }, enabled = !needsLoad, modifier = Modifier.size(56.dp), contentPadding = PaddingValues(0.dp),
-                                border = BorderStroke(hairline, if (hit) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outline),
-                            ) {
-                                Text("$n", style = MaterialTheme.typography.titleMedium, color = if (hit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                            }
-                        }
+                NumberWheel(reps.toDouble(), { reps = it.toInt() }, step = 1.0, max = maxOf(100.0, reps * 2.0), reachFrom = lo?.toDouble())
+                if (lo != null) Text(
+                    if (reps >= (hi ?: lo)) "Target hit" else if (reps >= lo) "In range" else "${lo - reps} short of the target",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (reps >= lo) MaterialTheme.colorScheme.primary else muted,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp), textAlign = TextAlign.Center,
+                )
+            }
+
+            Spacer(Modifier.height(24.dp))
+            Button(
+                onClick = { save() },
+                enabled = result.isNotBlank() && (!withLoad || load.isNotBlank()),
+                modifier = Modifier.fillMaxWidth().height(60.dp), shape = RoundedCornerShape(20.dp),
+            ) {
+                Icon(Icons.Default.Check, null)
+                Spacer(Modifier.width(10.dp))
+                val unit = if (load.firstOrNull()?.isDigit() == true) " kg" else ""
+                Text("Save" + (if (withLoad) "  ·  $load$unit × $result" else "  ·  $result"), style = MaterialTheme.typography.titleMedium)
+            }
+        }
+    }
+}
+
+/**
+ * A horizontal number wheel: swipe left/right and it snaps to a value, − and + step it, a side number
+ * scrolls to it on tap, and the centre number turns into a text field on tap for anything off the steps.
+ * [reachFrom]: values from here up are tinted (reps that reach the target).
+ */
+@Composable
+private fun NumberWheel(value: Double, onChange: (Double) -> Unit, step: Double, max: Double, reachFrom: Double? = null) {
+    val items = remember(step, max, value) {
+        val grid = (0..(max / step).toInt()).map { it * step }
+        if (grid.any { kotlin.math.abs(it - value) < 1e-9 }) grid else (grid + value).sorted()
+    }
+    fun indexOf(v: Double) = items.indices.minByOrNull { kotlin.math.abs(items[it] - v) } ?: 0
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = indexOf(value))
+    val center by remember {
+        derivedStateOf {
+            val info = state.layoutInfo
+            val mid = (info.viewportStartOffset + info.viewportEndOffset) / 2
+            info.visibleItemsInfo.minByOrNull { kotlin.math.abs(it.offset + it.size / 2 - mid) }?.index ?: state.firstVisibleItemIndex
+        }
+    }
+    val haptic = LocalHapticFeedback.current
+    // true while the wheel moves itself (to a typed or stepped value): numbers passed on the way aren't picks
+    val auto = remember { object { var on = false } }
+    suspend fun glideTo(i: Int) { auto.on = true; try { state.animateScrollToItem(i) } finally { auto.on = false } }
+    val latestItems by rememberUpdatedState(items)
+    val latestValue by rememberUpdatedState(value)
+    val latestOnChange by rememberUpdatedState(onChange)
+    // scrolling picks the value under the centre
+    LaunchedEffect(state) {
+        snapshotFlow { center }.collect { i ->
+            val v = latestItems.getOrNull(i) ?: return@collect
+            if (state.isScrollInProgress && !auto.on && kotlin.math.abs(v - latestValue) > 1e-9) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                latestOnChange(v)
+            }
+        }
+    }
+    // − / + / typing move the wheel to the value
+    LaunchedEffect(value, items) {
+        val i = indexOf(value)
+        if (i != center) glideTo(i)
+    }
+    val scope = rememberCoroutineScope()
+    var editing by remember { mutableStateOf(false) }
+    val itemWidth = if (step % 1.0 != 0.0) 84.dp else 64.dp // room for "102.5"
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedIconButton(onClick = { onChange((value - step).coerceAtLeast(0.0)) }, modifier = Modifier.padding(end = 6.dp).size(48.dp)) {
+            Text("−", style = MaterialTheme.typography.titleLarge)
+        }
+        BoxWithConstraints(Modifier.weight(1f).height(64.dp), contentAlignment = Alignment.Center) {
+            val side = (maxWidth - itemWidth) / 2
+            // the centre slot
+            Box(Modifier.width(itemWidth).fillMaxHeight().border(hairline, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f), RoundedCornerShape(14.dp)))
+            LazyRow(
+                state = state,
+                flingBehavior = rememberSnapFlingBehavior(state),
+                contentPadding = PaddingValues(horizontal = side),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(items.size) { i ->
+                    val v = items[i]
+                    val isCenter = i == center
+                    val reach = reachFrom != null && v >= reachFrom
+                    Box(
+                        Modifier.width(itemWidth).fillMaxHeight().clickable {
+                            if (isCenter) editing = true else { onChange(v); scope.launch { glideTo(i) } }
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            fmtNum(v),
+                            style = when {
+                                !isCenter -> MaterialTheme.typography.titleMedium
+                                fmtNum(v).length >= 5 -> MaterialTheme.typography.headlineSmall
+                                else -> MaterialTheme.typography.headlineMedium
+                            },
+                            fontWeight = if (isCenter) FontWeight.SemiBold else FontWeight.Normal,
+                            color = when {
+                                isCenter -> MaterialTheme.colorScheme.onSurface
+                                reach -> MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                            },
+                            maxLines = 1,
+                        )
                     }
                 }
-                // anything outside the buttons
-                Spacer(Modifier.height(12.dp))
-                var other by remember(st) { mutableStateOf("") }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    NumberField(other, { other = it }, "other number", Modifier.weight(1f).then(boxed()))
-                    Spacer(Modifier.width(8.dp))
-                    TextButton(onClick = { save(other) }, enabled = other.isNotBlank() && !needsLoad) { Text("Save") }
-                }
             }
-            if (needsLoad) {
-                Text("Enter the weight first", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+            if (editing) {
+                // typing over the wheel; Done or leaving the field keeps the number
+                var text by remember { mutableStateOf(fmtNum(value)) }
+                val focus = remember { FocusRequester() }
+                fun commit() { text.replace(',', '.').toDoubleOrNull()?.let { onChange(it.coerceAtLeast(0.0)) }; editing = false }
+                var focused by remember { mutableStateOf(false) }
+                BasicTextField(
+                    value = text, onValueChange = { text = it }, singleLine = true,
+                    textStyle = MaterialTheme.typography.headlineMedium.copy(color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { commit() }),
+                    modifier = Modifier.width(itemWidth * 2).background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(14.dp))
+                        .border(hairline, MaterialTheme.colorScheme.primary, RoundedCornerShape(14.dp)).padding(vertical = 8.dp)
+                        .focusRequester(focus)
+                        .onFocusChanged { if (focused && !it.isFocused) commit(); focused = it.isFocused },
+                )
+                LaunchedEffect(Unit) { focus.requestFocus() }
             }
+        }
+        OutlinedIconButton(onClick = { onChange(value + step) }, modifier = Modifier.padding(start = 6.dp).size(48.dp)) {
+            Text("+", style = MaterialTheme.typography.titleLarge)
         }
     }
 }
