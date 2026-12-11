@@ -19,6 +19,7 @@ Needs JDK 21; `./gradlew` downloads Gradle and Kotlin on first use.
 
 ```
 ./gradlew test          # unit tests + every file in ../examples must parse
+./gradlew test -Pcorpus=/path/to/data   # same check on your own data folder
 ./gradlew installDist   # builds cli/build/install/trening/bin/trening
 trening --dir ../examples check
 trening --dir ../examples volume 4

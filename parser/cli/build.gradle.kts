@@ -16,6 +16,6 @@ application {
 }
 
 tasks.test {
-    // corpus test reads the example data folder
-    systemProperty("corpus", rootProject.projectDir.parentFile.resolve("examples").absolutePath)
+    // corpus test reads a data folder: ../examples by default, or ./gradlew test -Pcorpus=/path/to/data
+    systemProperty("corpus", (findProperty("corpus") as String?) ?: rootProject.projectDir.parentFile.resolve("examples").absolutePath)
 }
