@@ -277,6 +277,25 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         l.copy(sets = l.sets + last.copy(done = false))
     }
 
+    /**
+     * Saves what was done in a set and marks it done. A changed weight carries to the later sets of the
+     * line that still had the old one, so the next set starts from what was actually lifted.
+     */
+    fun complete(line: Int, set: Int, load: String, value: String) {
+        val s = _screen.value as? Screen.Session ?: return
+        val old = s.lines.getOrNull(line)?.sets?.getOrNull(set)?.load ?: return
+        updateLine(line) { l ->
+            l.copy(sets = l.sets.mapIndexed { i, e ->
+                when {
+                    i == set -> e.copy(load = load, value = value)
+                    i > set && !e.done && e.load == old -> e.copy(load = load)
+                    else -> e
+                }
+            })
+        }
+        toggleDone(line, set)
+    }
+
     fun removeSet(line: Int) = updateLine(line) { l -> if (l.sets.size > 1) l.copy(sets = l.sets.dropLast(1)) else l }
 
     fun setHold(line: Int, hold: Boolean) = updateLine(line) { it.copy(hold = hold) }

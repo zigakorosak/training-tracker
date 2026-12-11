@@ -27,6 +27,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -392,6 +394,12 @@ private fun SessionScreen(vm: SessionViewModel, s: Screen.Session, onPickFolder:
     val pager = rememberPagerState(initialPage = if (vm.focusView) 0 else 1) { 2 }
     val scope = rememberCoroutineScope()
     LaunchedEffect(pager.currentPage) { vm.showFocus(pager.currentPage == 0) }
+    // Done on a set whose result matters asks what was done first; undoing never asks
+    var asking by remember { mutableStateOf<Step?>(null) }
+    val tick: (Int, Int) -> Unit = { line, set ->
+        val done = s.lines[line].sets[set].done
+        if (!done && asksResult(s.next.lines[line])) asking = Step(line, set) else vm.toggleDone(line, set)
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -458,8 +466,14 @@ private fun SessionScreen(vm: SessionViewModel, s: Screen.Session, onPickFolder:
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         HorizontalPager(pager, Modifier.fillMaxSize().padding(padding), beyondViewportPageCount = 1) { page ->
-            if (page == 0) FocusPage(vm, s) else ExerciseList(vm, s)
+            if (page == 0) FocusPage(vm, s, tick) else ExerciseList(vm, s, tick)
         }
+    }
+
+    asking?.let { st ->
+        // the sheet closes itself if the set went away (removed, session switched)
+        if (s.lines.getOrNull(st.line)?.sets?.getOrNull(st.set) == null) asking = null
+        else ResultSheet(vm, s, st, onClose = { asking = null })
     }
 
     if (confirmFinish) {
@@ -518,6 +532,120 @@ private fun BottomBar(vm: SessionViewModel, onFinish: () -> Unit) {
     }
 }
 
+// ---- asking what was done -------------------------------------------------------------------------
+
+/**
+ * Lines whose result decides what comes next: a load and a reps target (double progression, rep
+ * stages, rest-pause, RPE). Their Done asks what was done. Timed, distance and unloaded lines
+ * (mobility, cardio) are logged as written.
+ */
+private fun asksResult(p: PrescribedLine): Boolean {
+    if (p.source.load == null) return false
+    return when (p.sets?.targets?.firstOrNull()) {
+        is Target.Reps, is Target.Stages, is Target.Myo, is Target.RpeTarget, is Target.Complex -> true
+        else -> false
+    }
+}
+
+/** A field drawn as an outlined box, for the sheet where an empty field must still be visible. */
+@Composable
+private fun boxed() = Modifier.border(hairline, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 8.dp)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun ResultSheet(vm: SessionViewModel, s: Screen.Session, st: Step, onClose: () -> Unit) {
+    val p = s.next.lines[st.line]
+    val e = s.lines[st.line].sets[st.set]
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    var load by remember(st) { mutableStateOf(e.load) }
+    var value by remember(st) { mutableStateOf(e.value) }
+    val withLoad = hasLoad(p)
+    val needsLoad = withLoad && load.isBlank()
+    val target = p.sets?.targetFor(st.set)
+    val typed = target is Target.Myo || target is Target.Complex // "13+5+3": typed, not picked
+    fun save(v: String = value) {
+        vm.complete(st.line, st.set, load.trim(), v.trim())
+        scope.launch { sheet.hide() }.invokeOnCompletion { onClose() }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = sheet,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
+            Text(p.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Set ${st.set + 1} of ${s.lines[st.line].sets.size}  ·  target ${targetText(p).substringAfter("× ")}",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            if (withLoad) {
+                Spacer(Modifier.height(20.dp))
+                Text("Weight", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val step = p.jump ?: 2.5
+                val kg = load.toDoubleOrNull()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (kg != null) OutlinedIconButton(onClick = { load = fmtNum((kg - step).coerceAtLeast(0.0)) }) { Text("−", style = MaterialTheme.typography.titleLarge) }
+                    val weightFocus = remember { FocusRequester() }
+                    NumberField(load, { load = it }, "kg", Modifier.weight(1f).padding(horizontal = 12.dp).then(boxed()), large = true, focus = weightFocus)
+                    // nothing planned: straight to typing it
+                    LaunchedEffect(st) { if (load.isBlank()) runCatching { weightFocus.requestFocus() } }
+                    if (kg != null) OutlinedIconButton(onClick = { load = fmtNum(kg + step) }) { Text("+", style = MaterialTheme.typography.titleLarge) }
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
+            Text(if (typed) "Reps (activation + mini-sets: 12+4+3)" else "Reps done", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            if (typed) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NumberField(value, { value = it }, valueLabel(p), Modifier.weight(1f).then(boxed()), large = true)
+                    Spacer(Modifier.width(12.dp))
+                    Button(onClick = { save() }, enabled = value.isNotBlank() && !needsLoad) { Text("Save") }
+                }
+            } else {
+                // one tap on the number saves the set; the planned number is filled in
+                val (lo, hi) = when (target) {
+                    is Target.Reps -> target.reps to target.reps
+                    is Target.Stages -> target.low to target.high
+                    else -> (value.toIntOrNull() ?: 5).let { it to it }
+                }
+                val planned = value.toIntOrNull()
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (n in (lo - 4).coerceAtLeast(1)..hi + 2) {
+                        val hit = n >= lo
+                        if (n == planned) {
+                            Button(onClick = { save("$n") }, enabled = !needsLoad, modifier = Modifier.size(56.dp), contentPadding = PaddingValues(0.dp)) {
+                                Text("$n", style = MaterialTheme.typography.titleMedium)
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = { save("$n") }, enabled = !needsLoad, modifier = Modifier.size(56.dp), contentPadding = PaddingValues(0.dp),
+                                border = BorderStroke(hairline, if (hit) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outline),
+                            ) {
+                                Text("$n", style = MaterialTheme.typography.titleMedium, color = if (hit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                    }
+                }
+                // anything outside the buttons
+                Spacer(Modifier.height(12.dp))
+                var other by remember(st) { mutableStateOf("") }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NumberField(other, { other = it }, "other number", Modifier.weight(1f).then(boxed()))
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(onClick = { save(other) }, enabled = other.isNotBlank() && !needsLoad) { Text("Save") }
+                }
+            }
+            if (needsLoad) {
+                Text("Enter the weight first", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+    }
+}
+
 // ---- focus: one set at a time ----------------------------------------------------------------------
 
 private fun hasLoad(p: PrescribedLine) = p.source.load != null && p.source.load !is Load.Rpe
@@ -532,7 +660,7 @@ private fun stepText(s: Screen.Session, st: Step): String {
 }
 
 @Composable
-private fun FocusPage(vm: SessionViewModel, s: Screen.Session) {
+private fun FocusPage(vm: SessionViewModel, s: Screen.Session, tick: (Int, Int) -> Unit) {
     val steps = focusSteps(s, vm.skipped)
     val cur = steps.firstOrNull()
     if (cur == null) {
@@ -614,7 +742,7 @@ private fun FocusPage(vm: SessionViewModel, s: Screen.Session) {
             else -> null
         }
         Button(
-            onClick = { vm.toggleDone(cur.line, cur.set) },
+            onClick = { tick(cur.line, cur.set) },
             modifier = Modifier.fillMaxWidth().height(64.dp),
             shape = RoundedCornerShape(20.dp),
         ) {
@@ -664,7 +792,7 @@ private fun UndoButton(vm: SessionViewModel, st: Step) {
 }
 
 @Composable
-private fun ExerciseList(vm: SessionViewModel, s: Screen.Session) {
+private fun ExerciseList(vm: SessionViewModel, s: Screen.Session, tick: (Int, Int) -> Unit) {
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(12.dp),
@@ -678,13 +806,13 @@ private fun ExerciseList(vm: SessionViewModel, s: Screen.Session) {
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
         }
-        itemsIndexed(s.next.lines) { i, p -> LineCard(vm, s, i, p, s.lines[i]) }
+        itemsIndexed(s.next.lines) { i, p -> LineCard(vm, s, i, p, s.lines[i], tick) }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LineCard(vm: SessionViewModel, s: Screen.Session, i: Int, p: PrescribedLine, l: LineState) {
+private fun LineCard(vm: SessionViewModel, s: Screen.Session, i: Int, p: PrescribedLine, l: LineState, tick: (Int, Int) -> Unit) {
     val allDone = l.sets.isNotEmpty() && l.sets.all { it.done }
     var lineMenu by remember { mutableStateOf(false) }
     var noteOpen by remember { mutableStateOf(l.note.isNotEmpty()) }
@@ -783,7 +911,7 @@ private fun LineCard(vm: SessionViewModel, s: Screen.Session, i: Int, p: Prescri
                     number = j + 1, entry = e, hasLoad = hasLoad, valueLabel = valueLabel(p),
                     onLoad = { vm.editSet(i, j, load = it) },
                     onValue = { vm.editSet(i, j, value = it) },
-                    onToggle = { vm.toggleDone(i, j) },
+                    onToggle = { tick(i, j) },
                 )
                 if (j < l.sets.lastIndex) Spacer(Modifier.height(6.dp))
             }
@@ -870,8 +998,12 @@ private fun SetRow(
 
 /** Borderless field: the value large, its unit small underneath. */
 @Composable
-private fun NumberField(value: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier, large: Boolean = false) {
-    val numeric = label in setOf("kg", "reps", "m") && value.none { it.isLetter() }
+private fun NumberField(
+    value: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier,
+    large: Boolean = false, focus: FocusRequester? = null,
+) {
+    val numeric = label in setOf("kg", "reps", "m", "other number") && value.none { it.isLetter() }
+    val plus = label.startsWith("reps a+") // rest-pause and complexes: digits and "+"
     Column(modifier) {
         BasicTextField(
             value = value,
@@ -879,8 +1011,8 @@ private fun NumberField(value: String, onChange: (String) -> Unit, label: String
             singleLine = true,
             textStyle = (if (large) MaterialTheme.typography.displaySmall else MaterialTheme.typography.titleMedium).copy(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Decimal else KeyboardType.Ascii),
-            modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(keyboardType = if (plus) KeyboardType.Phone else if (numeric) KeyboardType.Decimal else KeyboardType.Ascii),
+            modifier = Modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier),
         )
         Text(label, style = if (large) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
