@@ -24,6 +24,8 @@ import training.app.LineState
 import training.app.RestTimerService
 import training.app.Screen
 import training.app.SessionViewModel
+import training.app.Updater
+import kotlinx.coroutines.launch
 import training.syntax.*
 
 @Composable
@@ -37,7 +39,14 @@ fun AppTheme(content: @Composable () -> Unit) {
 @Composable
 fun App(vm: SessionViewModel, onPickFolder: () -> Unit, onGrantFiles: () -> Unit) {
     val screen by vm.screen.collectAsStateWithLifecycle()
+    val update by Updater.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { Updater.check(context) }
     Surface(Modifier.fillMaxSize()) {
+      Column(Modifier.fillMaxSize()) {
+        update?.let { UpdateBanner(it, Modifier.windowInsetsPadding(WindowInsets.statusBars)) }
+        // the banner takes the status bar space; the screen below must not pad for it again
+        Box(Modifier.weight(1f).then(if (update != null) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) {
         when (val s = screen) {
             Screen.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             Screen.NeedPermission -> Message(
@@ -51,6 +60,36 @@ fun App(vm: SessionViewModel, onPickFolder: () -> Unit, onGrantFiles: () -> Unit
             )
             is Screen.Problem -> Message(s.message, "Pick another folder", onPickFolder)
             is Screen.Session -> SessionScreen(vm, s, onPickFolder)
+        }
+        }
+      }
+    }
+}
+
+@Composable
+private fun UpdateBanner(state: Updater.State, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    Surface(color = MaterialTheme.colorScheme.primaryContainer, modifier = modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            val text = when (state) {
+                is Updater.State.Available -> "Version ${state.version} is available"
+                is Updater.State.Downloading -> "Downloading ${state.version}… ${state.percent}%"
+                is Updater.State.Installing -> "Installing ${state.version}…"
+                is Updater.State.Failed -> "Update failed: ${state.message}"
+            }
+            Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            when (state) {
+                is Updater.State.Available -> {
+                    TextButton(onClick = { Updater.dismiss() }) { Text("Later") }
+                    Button(onClick = { scope.launch { Updater.install(context, state.version, state.url) } }) { Text("Update") }
+                }
+                is Updater.State.Failed -> {
+                    TextButton(onClick = { Updater.dismiss() }) { Text("Close") }
+                    TextButton(onClick = { scope.launch { Updater.install(context, state.version, state.url) } }) { Text("Retry") }
+                }
+                else -> {}
+            }
         }
     }
 }

@@ -8,6 +8,7 @@ Logs a session on the phone from the same plain files the CLI reads. Kotlin + Je
 - Shows the next session from the resolver: load and where it came from, sets, rep stage, rest, tempo, last result, alternatives, comments. The menu switches to another session of the program.
 - Each set has load and reps fields pre-filled from the plan (rest-pause sets take `10+5+3+1`); ✓ marks it done. When every set hits its target it asks: increase next time or hold.
 - Rest timer: starts on ✓ (after the last exercise of a superset; on EMOM lines it counts the interval), runs as a foreground service with a countdown notification and vibrates when rest is over. The screen stays on during a session.
+- Updates itself from the GitHub releases (banner with Update; see below).
 - Everything entered is saved as a draft after each change, so a killed app restores the session.
 - Finish writes `logs/YYYY-MM-DD.md` with the shared log writer (resolved settings, `-` for sets not done, `deload` header).
 
@@ -17,7 +18,7 @@ Open this link on the phone, download `training.apk` and open it:
 
 https://github.com/zigakorosak/training-tracker/releases/latest/download/training.apk
 
-Android asks once to allow installing apps from the browser. A newer release installs over the old one the same way and keeps the app's settings; your training files are never inside the app.
+Android asks once to allow installing apps from the browser. After that the app updates itself: on launch it checks the GitHub releases, and when there is a newer version a banner offers **Update**. The first time, Android asks to allow installs from Training ("Allow from this source"); then it is Update → confirm. Play Protect may ask to scan the app first. Settings are kept, and a session in progress is restored from its draft. Your training files are never inside the app.
 
 ## Release
 
