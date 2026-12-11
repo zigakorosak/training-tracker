@@ -1,7 +1,7 @@
 package training.syntax
 
 /**
- * Everything in a data folder, parsed: `logs/`, `programs/`, `bw-YYYY.md`.
+ * Everything in a data folder, parsed: `logs/`, `programs/`, `body/bw-YYYY.md`.
  * Takes file contents rather than paths so it works with any file API (JVM, Android SAF, Obsidian).
  */
 class Workspace(
@@ -42,7 +42,7 @@ class Workspace(
                     !path.endsWith(".md") -> {}
                     path.startsWith("logs/") -> parseLog(text, path).let { sessions += it.value; diags += it.diagnostics }
                     path.startsWith("programs/") -> parseProgram(text, path).let { programs += it.value; diags += it.diagnostics }
-                    Regex("""^bw-(\d{4})\.md$""").matches(base) && '/' !in path ->
+                    path.startsWith("body/") && Regex("""^bw-(\d{4})\.md$""").matches(base) ->
                         parseBodyLog(text, path, base.substring(3, 7).toInt()).let { body += it.value; diags += it.diagnostics }
                 }
             }

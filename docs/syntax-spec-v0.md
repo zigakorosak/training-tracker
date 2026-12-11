@@ -13,7 +13,7 @@ The tracker reads plain markdown program files and writes plain markdown logs; a
 training/
   programs/      authored, app reads only
   logs/          one file per session (+ settings-only blocks), source of truth
-  bw-2026.md     body measurements, one file per year
+  body/          body measurements, one file per year (bw-2026.md)
   generated/     combined log with current state on top; rebuilt, parser ignores
 ```
 
@@ -262,6 +262,7 @@ A session that looks the same or worse is not evidence of a stall: performance d
 - percentage: missed reps are logged as performed; the training max changes only when edited.
 - steps/custom: missing the target keeps the cycle on the current step.
 - Deloads are scheduled with a `d` in the meso pattern (`## Base x/x/x/d`) or taken on demand; either way the session header is marked (`# 2026-12-14 A deload meso1.4`) and the `deload` profile (default: half the sets, same weights) is applied at runtime. The program file is never edited.
+- `nodeload` keeps full dose: on an exercise line it exempts that line (mobility, stretching, a lift you want to keep pushing), and the line progresses as usual; on a `###` session heading it exempts the whole day, which is then not marked as a deload; on a `##` meso heading, the whole meso. The token is copied into the log like the rest of the line, so history knows the line was not deloaded.
 - In a deload log the line carries that day's set count (`3x5` → `2x5`), so the log means the same if the profile changes later; loads are in the brackets as always.
 - A deload never moves progression: loads stay at the last normal session (no increase, no new stage or step), and deload sessions are skipped when the next weights are worked out.
 
@@ -290,7 +291,7 @@ C. Row 1x20min/+2min*2/20min
 - The heading name ends at the first token, as on exercise lines.
 - `x4` on a meso heading = 4 micros. Without it, the meso lasts as long as its `/` waves, or runs indefinitely if it has none.
 - `x/x/x/d` on a meso heading = 4 micros, the 4th a deload; any mix of `x` (normal) and `d` (deload) works. When the last meso ends, it starts again, so a single `## Base x/x/x/d` cycles three normal micros and a deload.
-- Every other token is a default for everything below the heading: `r`, `j`, `p`, `tm`, `e`.
+- Every other token is a default for everything below the heading: `r`, `j`, `p`, `tm`, `e`, `nodeload`.
 - Settings without a token use `key=value`: `## Peak x2 bw=80`.
 - Layering follows the precedence in Settings changes.
 - `tm85%` (training max) and `t3010` (tempo) are different tokens; tempo never contains `m`.
@@ -410,7 +411,7 @@ Tags are Obsidian-style `#word` tokens; where a tag is written decides what it d
 
 ## Body measurements log
 
-Body measurements live in one file per year (`bw-2026.md`), one line per day: `MMDD` followed by values in column order.
+Body measurements live in `body/`, one file per year (`body/bw-2026.md`), one line per day: `MMDD` followed by values in column order.
 
 ```
 # bw waist arm chest

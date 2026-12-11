@@ -6,7 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Every file in examples/ (logs/, programs/, bw-*.md) must parse without errors. */
+/** Every file in examples/ (logs/, programs/, body/) must parse without errors. */
 class CorpusTest {
     @Test fun corpusParsesCleanly() {
         val root = File(System.getProperty("corpus"))

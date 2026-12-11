@@ -108,6 +108,8 @@ data class Settings(
     val progression: String? = null,
     val tm: Double? = null,
     val values: Map<String, String> = emptyMap(),
+    /** `nodeload`: keeps full dose and normal progression in a deload. */
+    val noDeload: Boolean = false,
 )
 
 data class ExerciseLine(

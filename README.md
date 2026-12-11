@@ -23,7 +23,7 @@ A data folder looks like this (the app is meant to run on a folder synced betwee
 ```
 programs/      programs, written by hand; the app only reads them
 logs/          one file per session, plus settings-only blocks
-bw-2026.md     body measurements, one line per day
+body/          body measurements, one file per year (bw-2026.md), one line per day
 ```
 
 ## Try it

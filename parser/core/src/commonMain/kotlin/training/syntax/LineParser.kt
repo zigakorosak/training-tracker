@@ -42,6 +42,7 @@ internal fun longFormValue(word: String, next: String): Boolean = when (word) {
 internal fun isTokenStart(word: String, next: String?, place: Place): Boolean {
     val w = word.lowercase()
     if (w.startsWith("@") || w.startsWith("#")) return true
+    if (w == "nodeload" && place != Place.SESSION) return true
     if (setStart.containsMatchIn(w) || inheritedSetStart.containsMatchIn(w)) return true
     if (modifierStart.containsMatchIn(w)) return true
     if (w in longForms && next != null && longFormValue(w, next)) return true
@@ -107,6 +108,7 @@ internal fun readTokens(words: List<String>, place: Place, line: Int, r: Reporte
             w.startsWith("cap") -> s = applyModifier("cap", w.substring(3), s, line, r)
             modifierStart.containsMatchIn(w) -> s = applyModifier(w.substring(0, 1), w.substring(1), s, line, r)
             w == "all" -> s = s.copy(everyAll = true)
+            w == "nodeload" && place != Place.SESSION -> s = s.copy(noDeload = true)
             Regex("""^p([a-z]\w*|\d+)(\(.*\))?(\.\d+)?$""").matches(w) -> s = s.copy(progression = w.substring(1))
             place == Place.SESSION && w == "deload" -> run.deload = true
             place == Place.SESSION && Regex("""^meso\d+\.\d+$""").matches(w) -> {
@@ -310,6 +312,7 @@ fun mergeSettings(a: Settings, b: Settings) = Settings(
     progression = a.progression ?: b.progression,
     tm = a.tm ?: b.tm,
     values = b.values + a.values,
+    noDeload = a.noDeload || b.noDeload,
 )
 
 private val reMarks = Regex("""^[ox]+$""")

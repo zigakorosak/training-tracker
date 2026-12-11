@@ -25,7 +25,7 @@ class ResolverTest {
         C. Dip @bw+10 3x8
     """.trimIndent()
 
-    private fun ws(logs: String) = Workspace.load(mapOf("programs/t.md" to program, "logs/l.md" to logs, "bw-2026.md" to "0101 80"))
+    private fun ws(logs: String) = Workspace.load(mapOf("programs/t.md" to program, "logs/l.md" to logs, "body/bw-2026.md" to "0101 80"))
 
     private fun next(logs: String, date: String = "2026-02-01"): NextSession {
         val w = ws(logs)
@@ -206,5 +206,43 @@ class ResolverTest {
         val w = Workspace.load(mapOf("programs/p.md" to p, "logs/l.md" to "# 2026-01-01"))
         val kg = (Resolver(w, w.programs.single()).next(Day(2026, 2, 1)).lines.single().load as ResolvedLoad.Value).kg.single()
         assertEquals(60.0, kg, "93 x 90% x 71% = 59.4 -> 60 at 2.5 kg")
+    }
+
+    @Test fun nodeloadLinesAndSessions() {
+        val p = """
+            ---
+            rotation: [A, B]
+            jump: 2.5
+            ---
+            ## Base x/d
+            ### A
+            A. Squat @ 4x5
+            B. Couch stretch 2x45s nodeload
+            C. Curl @ 2x10 nodeload
+            ### B nodeload
+            A. Row @ 4x8
+        """.trimIndent()
+        fun at(logs: String): NextSession {
+            val w = Workspace.load(mapOf("programs/p.md" to p, "logs/l.md" to logs))
+            assertEquals(emptyList(), w.diagnostics)
+            return Resolver(w, w.programs.single()).next(Day(2026, 2, 1))
+        }
+        val d = at("# 2026-01-05 B meso1.1\n# 2026-01-06 A meso1.1\nC. Curl @ 2x10 nodeload [@15 10]\n# 2026-01-07 B meso1.1")
+        assertEquals(Position(1, 2, "A"), d.position)
+        assertTrue(d.deload)
+        assertEquals(2, d.lines[0].sets!!.count, "squat is deloaded")
+        assertEquals(2, d.lines[1].sets!!.count, "stretch keeps its sets")
+        assertEquals(2, d.lines[2].sets!!.count)
+        assertEquals(17.5, (d.lines[2].load as ResolvedLoad.Value).kg.single(), "nodeload line still progresses")
+        val text = renderSession(d, d.lines.map { null })
+        assertTrue("A. Squat @ 2x5\n" in text && "B. Couch stretch 2x45s nodeload\n" in text, text)
+        // the nodeload line logged in a deload session still feeds progression
+        val after = at("# 2026-01-05 A meso1.2 deload\nA. Squat @ 2x5 [@100 5]\nC. Curl @ 2x10 nodeload [@17.5 10]\n# 2026-01-06 B meso1.2")
+        assertEquals(20.0, (after.lines[2].load as ResolvedLoad.Value).kg.single())
+        // a nodeload session is never a deload, even in the deload week
+        val b = at("# 2026-01-05 A meso1.2")
+        assertEquals(Position(1, 2, "B"), b.position)
+        assertFalse(b.deload)
+        assertEquals(4, b.lines.single().sets!!.count)
     }
 }

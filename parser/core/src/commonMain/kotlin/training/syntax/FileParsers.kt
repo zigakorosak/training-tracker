@@ -185,7 +185,7 @@ internal fun parseYaml(lines: List<String>, firstLine: Int, r: Reporter): Map<St
     return out
 }
 
-/** `bw-2026.md`: `MMDD` + values in column order; `# bw waist …` sets the columns. */
+/** `body/bw-2026.md`: `MMDD` + values in column order; `# bw waist …` sets the columns. */
 fun parseBodyLog(text: String, file: String, year: Int): Parsed<List<BodyEntry>> {
     val r = Reporter(file)
     var columns = listOf("bw", "waist")

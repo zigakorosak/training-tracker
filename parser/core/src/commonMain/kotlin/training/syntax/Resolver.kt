@@ -253,8 +253,10 @@ class Resolver(val ws: Workspace, val program: Program) {
         }
         val sessionRest = session.settings.rest ?: baseRest
         val sessionProg = session.settings.progression ?: baseProg
-        val isDeload = deload ?: (pos.micro in meso.deloads)
+        // `nodeload` on the session or meso heading keeps the whole day normal
+        val isDeload = (deload ?: (pos.micro in meso.deloads)) && !session.settings.noDeload && !meso.settings.noDeload
         if (isDeload) notes += "deload: $deloadProfile"
+        else if (deload != false && pos.micro in meso.deloads) notes += "deload week, but this session is marked nodeload"
         val ctx = Ctx(date, pos, meso, session, logged, bw, sessionRest, sessionProg, isDeload)
         val lines = session.exercises.map { resolveLine(it, ctx) }
         return NextSession(program, pos, date, sessionRest, sessionProg, bw, bwLog == null && bwPre != null && lines.any { it.source.load is Load.Bodyweight }, recordsPosition, isDeload, deloadProfile, lines, notes)
@@ -269,8 +271,9 @@ class Resolver(val ws: Workspace, val program: Program) {
     private fun resolveLine(ex: ExerciseLine, c: Ctx): PrescribedLine {
         val notes = mutableListOf<String>()
         val k = ws.key(ex.name)
-        // deload sessions never feed progression
-        val rows = history(ws, ex.name).filter { it.date <= c.date && !it.session.deload }
+        // deloaded lines never feed progression (a `nodeload` line in a deload session still does)
+        val rows = history(ws, ex.name).filter { it.date <= c.date && (!it.session.deload || it.line.settings.noDeload) }
+        val lineDeload = c.deload && !ex.settings.noDeload
         val last = rows.lastOrNull()
         val rest = ex.settings.rest ?: c.rest
         val progName = ex.settings.progression ?: c.progression
@@ -292,7 +295,7 @@ class Resolver(val ws: Workspace, val program: Program) {
             is Load.Bodyweight -> c.bw?.let { bw ->
                 ResolvedLoad.Value(listOf(bw * (l.percent ?: 100.0) / 100 + l.offset), "bodyweight ${fmtNum(bw)}")
             } ?: ResolvedLoad.Choose("no bodyweight logged yet")
-            is Load.Percent -> percentLoad(if (c.deload) l.copy(percent = l.percent + deloadProfile.pctPoints) else l, ex, c, notes)
+            is Load.Percent -> percentLoad(if (lineDeload) l.copy(percent = l.percent + deloadProfile.pctPoints) else l, ex, c, notes)
             is Load.Wave -> ResolvedLoad.Choose("bad wave")
             Load.Working -> {
                 val stages = sets?.targets?.firstOrNull() as? Target.Stages
@@ -332,7 +335,7 @@ class Resolver(val ws: Workspace, val program: Program) {
             }
         }
         if (stage != null && sets != null) sets = sets.copy(targets = listOf(Target.Reps(stage!!)))
-        if (c.deload) {
+        if (lineDeload) {
             val d = deloadProfile
             sets = sets?.let { s -> s.count?.let { n -> val m = d.sets(n); s.copy(count = m, targets = if (s.targets.size > 1) s.targets.take(m) else s.targets) } ?: s }
             if (progressed && last != null) {
