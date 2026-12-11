@@ -2,6 +2,9 @@ package training.app
 
 import android.app.Application
 import android.os.Environment
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +26,40 @@ data class LineState(
     /** Parse problem in what was entered, shown on the card. */
     val error: String? = null,
 )
+
+/** One set to do: [set] of line [line]. */
+data class Step(val line: Int, val set: Int)
+
+/** Consecutive lines with the same letter: a superset (or one line on its own). */
+fun blocks(next: NextSession): List<IntRange> {
+    val lines = next.lines
+    val out = mutableListOf<IntRange>()
+    var i = 0
+    while (i < lines.size) {
+        val g = lines[i].source.group
+        var end = i + 1
+        if (g != null) while (end < lines.size && lines[end].source.group == g) end++
+        out += i until end
+        i = end
+    }
+    return out
+}
+
+/**
+ * The sets not done yet, in the order to do them: a line's sets one after another, a superset round by
+ * round (A1, A2, A1, A2, …). Blocks in [skipped] (by first line) go last, in the order they were skipped.
+ */
+fun focusSteps(s: Screen.Session, skipped: List<Int> = emptyList()): List<Step> {
+    fun stepsOf(block: IntRange): List<Step> {
+        val rounds = block.maxOf { s.lines[it].sets.size }
+        return (0 until rounds).flatMap { k ->
+            block.filter { j -> s.lines[j].sets.getOrNull(k)?.done == false }.map { Step(it, k) }
+        }
+    }
+    val bs = blocks(s.next)
+    return bs.filter { it.first !in skipped }.flatMap(::stepsOf) +
+        skipped.mapNotNull { f -> bs.firstOrNull { it.first == f } }.flatMap(::stepsOf)
+}
 
 /** One program on the home screen, with its next session. */
 data class ProgramCard(
@@ -58,6 +95,23 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     val screen: StateFlow<Screen> = _screen
 
     private var workspace: Workspace? = null
+
+    /** Focus page: supersets/lines put off for later (first line of each block), and the last set ticked there. */
+    var skipped by mutableStateOf(listOf<Int>())
+        private set
+    var lastDone by mutableStateOf<Step?>(null)
+        private set
+    var focusView by mutableStateOf(prefs.focus)
+        private set
+
+    fun showFocus(focus: Boolean) { focusView = focus; prefs.focus = focus }
+
+    /** Puts the block holding [line] after everything else on the focus page. */
+    fun skip(line: Int) {
+        val s = _screen.value as? Screen.Session ?: return
+        val first = blocks(s.next).first { line in it }.first
+        skipped = skipped - first + first
+    }
     private var program: Program? = null
 
     private var resumed = false
@@ -157,6 +211,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                 next = resolver.next(date, next.position.copy(session = it))
             }
             val lines = restoreDraft(next) ?: next.lines.map { defaultState(it) }
+            skipped = emptyList(); lastDone = null
             val names = prog.mesos.getOrNull(next.position.meso - 1)?.sessions?.map { it.name } ?: emptyList()
             _screen.value = Screen.Session(next, lines, names, ws.diagnostics, message)
         }
@@ -221,18 +276,23 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setNote(line: Int, note: String) = updateLine(line) { it.copy(note = note) }
 
-    /** Marks a set done (or not). Done starts the rest timer unless the next line is in the same superset. */
+    /**
+     * Marks a set done (or not). Done starts the rest timer, except in a superset while a later line
+     * of it still has this round's set to do (A1 → A2 without rest; the rest comes after the last one).
+     */
     fun toggleDone(line: Int, set: Int) {
         val s = _screen.value as? Screen.Session ?: return
-        val nowDone = !s.lines[line].sets[set].done
+        val nowDone = !(s.lines.getOrNull(line)?.sets?.getOrNull(set) ?: return).done
         updateLine(line) { l -> l.copy(sets = l.sets.mapIndexed { i, e -> if (i == set) e.copy(done = nowDone) else e }) }
+        lastDone = if (nowDone) Step(line, set) else null
         if (!nowDone) return
         val p = s.next.lines[line]
-        val nextInGroup = p.source.group != null && s.next.lines.getOrNull(line + 1)?.source?.group == p.source.group
+        val block = blocks(s.next).first { line in it }
+        val partnerPending = block.any { j -> j > line && s.lines[j].sets.getOrNull(set)?.done == false }
         val every = p.source.settings.every
         when {
             every != null -> startTimer(every.seconds.toLong(), "${p.name}: next set on the clock")
-            nextInGroup -> {}
+            partnerPending -> {}
             p.rest.seconds > 0 -> startTimer(p.rest.seconds.toLong(), "Rest after ${p.name}")
         }
     }

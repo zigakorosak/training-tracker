@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -44,6 +48,9 @@ import training.app.RestTimerService
 import training.app.Screen
 import training.app.SessionViewModel
 import training.app.SetEntry
+import training.app.Step
+import training.app.blocks
+import training.app.focusSteps
 import training.app.Updater
 import training.syntax.*
 import java.time.LocalDate
@@ -204,6 +211,14 @@ private fun resultText(r: Result): String {
     return (if (loads.isEmpty()) "" else loads.joinToString(" → ") + "  ×  ") + sets
 }
 
+/** "100 kg", "60 / 65 kg", "Bodyweight + 10 kg", "Pick a weight", or null without a load. */
+private fun weightText(p: PrescribedLine): String? = when (val load = p.load) {
+    is ResolvedLoad.Value -> if (p.source.load is Load.Bodyweight) loadText(p.source.load!!)
+        else load.kg.distinct().joinToString(" / ") { fmtNum(it) } + " kg"
+    is ResolvedLoad.Choose -> "Pick a weight"
+    null -> null
+}
+
 /** "3 × 5", "3 × 8–12", "1 × myo 12", "4 × 20 m" */
 private fun targetText(p: PrescribedLine): String {
     val s = p.sets ?: return ""
@@ -352,6 +367,9 @@ private fun SessionScreen(vm: SessionViewModel, s: Screen.Session, onPickFolder:
     LaunchedEffect(s.message) { s.message?.let { snackbar.showSnackbar(it) } }
     val doneSets = s.lines.sumOf { l -> l.sets.count { it.done } }
     val totalSets = s.lines.sumOf { it.sets.size }
+    val pager = rememberPagerState(initialPage = if (vm.focusView) 0 else 1) { 2 }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(pager.currentPage) { vm.showFocus(pager.currentPage == 0) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -398,25 +416,27 @@ private fun SessionScreen(vm: SessionViewModel, s: Screen.Session, onPickFolder:
                     drawStopIndicator = {},
                     gapSize = 0.dp,
                 )
+                SecondaryTabRow(
+                    selectedTabIndex = pager.currentPage,
+                    containerColor = MaterialTheme.colorScheme.background,
+                    divider = { HorizontalDivider(thickness = hairline, color = lineColor()) },
+                ) {
+                    listOf("Focus", "All exercises").forEachIndexed { i, label ->
+                        Tab(
+                            selected = pager.currentPage == i,
+                            onClick = { scope.launch { pager.animateScrollToPage(i) } },
+                            text = { Text(label) },
+                            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         },
         bottomBar = { BottomBar(vm, onFinish = { confirmFinish = true }) },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (s.next.notes.isNotEmpty()) item {
-                Text(
-                    s.next.notes.joinToString("\n") { it.replaceFirstChar(Char::uppercase) },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                )
-            }
-            itemsIndexed(s.next.lines) { i, p -> LineCard(vm, s, i, p, s.lines[i]) }
+        HorizontalPager(pager, Modifier.fillMaxSize().padding(padding), beyondViewportPageCount = 1) { page ->
+            if (page == 0) FocusPage(vm, s) else ExerciseList(vm, s)
         }
     }
 
@@ -476,10 +496,176 @@ private fun BottomBar(vm: SessionViewModel, onFinish: () -> Unit) {
     }
 }
 
+// ---- focus: one set at a time ----------------------------------------------------------------------
+
+private fun hasLoad(p: PrescribedLine) = p.source.load != null && p.source.load !is Load.Rpe
+
+/** "100 kg × 6 reps", "20 m", "0:45" — what a set holds right now. */
+private fun stepText(s: Screen.Session, st: Step): String {
+    val p = s.next.lines[st.line]
+    val e = s.lines[st.line].sets[st.set]
+    val load = if (hasLoad(p) && e.load.isNotBlank()) e.load + (if (e.load.first().isDigit()) " kg" else "") + "  ×  " else ""
+    val unit = when (val u = valueLabel(p)) { "reps", "m" -> " $u"; else -> "" }
+    return load + e.value + unit
+}
+
+@Composable
+private fun FocusPage(vm: SessionViewModel, s: Screen.Session) {
+    val steps = focusSteps(s, vm.skipped)
+    val cur = steps.firstOrNull()
+    if (cur == null) {
+        Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.onPrimary)
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("All sets done", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                "Check the list if you want to change anything, then Finish to save.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp),
+            )
+            vm.lastDone?.let { UndoButton(vm, it) }
+        }
+        return
+    }
+    val p = s.next.lines[cur.line]
+    val l = s.lines[cur.line]
+    val e = l.sets[cur.set]
+    val bs = blocks(s.next)
+    val block = bs.first { cur.line in it }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp)) {
+        // where we are
+        val where = if (block.count() > 1) {
+            "Superset ${p.source.group} · " + block.joinToString(" + ") { s.next.lines[it].name }
+        } else "Exercise ${bs.indexOf(block) + 1} of ${bs.size}"
+        Text(where, style = MaterialTheme.typography.labelLarge, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(6.dp))
+        Text(p.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Set ${cur.set + 1} of ${l.sets.size}",
+            style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
+        )
+        // a plain weight is already in the kg field below
+        val weight = weightText(p)?.takeUnless { p.load is ResolvedLoad.Value && p.source.load !is Load.Bodyweight }
+        val jump = p.load is ResolvedLoad.Value && p.progressed && p.jump != null
+        if (weight != null || jump || p.miniRest != null) {
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                weight?.let { Pill(it, MaterialTheme.colorScheme.primary) }
+                if (jump) Pill("+${fmtNum(p.jump!!)} kg", MaterialTheme.colorScheme.tertiary)
+                p.miniRest?.let { Pill("Mini-sets ${durationText(it.seconds.toDouble())}") }
+            }
+        }
+        p.last?.line?.result?.let { r ->
+            Text(
+                "Last ${p.last!!.date.pretty()}:  ${resultText(r)}",
+                style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+
+        // the set
+        Spacer(Modifier.height(24.dp))
+        val shape = RoundedCornerShape(20.dp)
+        Row(
+            Modifier.fillMaxWidth().border(hairline, lineColor(), shape).padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (hasLoad(p)) {
+                NumberField(e.load, { vm.editSet(cur.line, cur.set, load = it) }, "kg", Modifier.weight(1f), large = true)
+                Text("×", Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.headlineSmall, color = muted)
+            }
+            NumberField(e.value, { vm.editSet(cur.line, cur.set, value = it) }, valueLabel(p), Modifier.weight(1f), large = true)
+        }
+        l.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp)) }
+
+        Spacer(Modifier.height(16.dp))
+        val partner = block.firstOrNull { j -> j > cur.line && s.lines[j].sets.getOrNull(cur.set)?.done == false }
+        val every = p.source.settings.every
+        val after = when {
+            every != null -> "next set on the clock"
+            partner != null -> "then ${s.next.lines[partner].name}"
+            p.rest.seconds > 0 -> "rest ${durationText(p.rest.seconds.toDouble())}"
+            else -> null
+        }
+        Button(
+            onClick = { vm.toggleDone(cur.line, cur.set) },
+            modifier = Modifier.fillMaxWidth().height(64.dp),
+            shape = RoundedCornerShape(20.dp),
+        ) {
+            Icon(Icons.Default.Check, null)
+            Spacer(Modifier.width(10.dp))
+            Text("Done" + (after?.let { "  ·  $it" } ?: ""), style = MaterialTheme.typography.titleMedium)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            vm.lastDone?.let { UndoButton(vm, it) }
+            Spacer(Modifier.weight(1f))
+            p.miniRest?.let { r -> SmallAction("Mini ${durationText(r.seconds.toDouble())}") { vm.startTimer(r.seconds.toLong(), "Mini-set: ${p.name}") } }
+            // only worth offering when something else is left to do first
+            if (steps.any { st -> st.line !in block }) {
+                SmallAction(if (block.count() > 1) "Skip superset" else "Skip for now") { vm.skip(cur.line) }
+            }
+        }
+
+        // what comes next
+        val next = steps.getOrNull(1)
+        if (next != null) {
+            Spacer(Modifier.height(20.dp))
+            HorizontalDivider(thickness = hairline, color = lineColor())
+            Spacer(Modifier.height(16.dp))
+            Text("NEXT", style = MaterialTheme.typography.labelMedium, color = muted)
+            Spacer(Modifier.height(4.dp))
+            val np = s.next.lines[next.line]
+            Text(np.name, style = MaterialTheme.typography.titleLarge)
+            Text(
+                "Set ${next.set + 1} of ${s.lines[next.line].sets.size}  ·  ${stepText(s, next)}",
+                style = MaterialTheme.typography.bodyMedium, color = muted,
+            )
+            // straight sets: also say which exercise follows them
+            val nextOther = steps.firstOrNull { st -> bs.first { st.line in it } != block }
+            if (bs.first { next.line in it } == block && nextOther != null) {
+                Text(
+                    "After that: ${s.next.lines[nextOther.line].name}",
+                    style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.padding(top = 10.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UndoButton(vm: SessionViewModel, st: Step) {
+    SmallAction("Undo last set") { vm.toggleDone(st.line, st.set) }
+}
+
+@Composable
+private fun ExerciseList(vm: SessionViewModel, s: Screen.Session) {
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (s.next.notes.isNotEmpty()) item {
+            Text(
+                s.next.notes.joinToString("\n") { it.replaceFirstChar(Char::uppercase) },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+        }
+        itemsIndexed(s.next.lines) { i, p -> LineCard(vm, s, i, p, s.lines[i]) }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LineCard(vm: SessionViewModel, s: Screen.Session, i: Int, p: PrescribedLine, l: LineState) {
     val allDone = l.sets.isNotEmpty() && l.sets.all { it.done }
+    var lineMenu by remember { mutableStateOf(false) }
+    var noteOpen by remember { mutableStateOf(l.note.isNotEmpty()) }
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = outlinedCardColors(),
@@ -505,18 +691,29 @@ private fun LineCard(vm: SessionViewModel, s: Screen.Session, i: Int, p: Prescri
                 }
                 Text(p.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text(targetText(p), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                Box {
+                    IconButton(onClick = { lineMenu = true }, Modifier.size(36.dp)) {
+                        Icon(Icons.Default.MoreVert, "Exercise menu", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    DropdownMenu(expanded = lineMenu, onDismissRequest = { lineMenu = false }) {
+                        DropdownMenuItem(text = { Text("Add a set") }, onClick = { lineMenu = false; vm.addSet(i) })
+                        if (l.sets.size > 1) DropdownMenuItem(text = { Text("Remove last set") }, onClick = { lineMenu = false; vm.removeSet(i) })
+                        DropdownMenuItem(
+                            text = { Text(if (noteOpen) "Hide note" else if (l.note.isEmpty()) "Add note" else "Show note") },
+                            onClick = { lineMenu = false; noteOpen = !noteOpen },
+                        )
+                    }
+                }
             }
 
             // what to lift, rest, tempo
             val load = p.load
-            val weight = when (load) {
-                is ResolvedLoad.Value -> if (p.source.load is Load.Bodyweight) loadText(p.source.load!!)
-                    else load.kg.distinct().joinToString(" / ") { fmtNum(it) } + " kg"
-                is ResolvedLoad.Choose -> "Pick a weight"
-                null -> null
-            }
+            val weight = weightText(p)
+            // in a superset the rest comes after its last line; the others go straight on
+            val block = blocks(s.next).first { i in it }
             val chips = listOfNotNull(
                 p.source.settings.every?.let { "Every ${durationText(it.seconds.toDouble())}" }
+                    ?: (if (i != block.last) "Then ${s.next.lines[i + 1].name}" else null)
                     ?: p.rest.seconds.takeIf { it > 0 }?.let { "Rest ${durationText(it.toDouble())}" },
                 p.miniRest?.let { "Mini-sets ${durationText(it.seconds.toDouble())}" },
                 p.stage?.let { "Stage $it" },
@@ -582,16 +779,13 @@ private fun LineCard(vm: SessionViewModel, s: Screen.Session, i: Int, p: Prescri
                 }
             }
 
-            // actions
-            var noteOpen by remember { mutableStateOf(l.note.isNotEmpty()) }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-                SmallAction("− Set") { vm.removeSet(i) }
-                SmallAction("+ Set") { vm.addSet(i) }
-                if (!noteOpen) SmallAction("Note") { noteOpen = true }
-                Spacer(Modifier.weight(1f))
-                p.miniRest?.let { r -> SmallAction("Mini ${durationText(r.seconds.toDouble())}") { vm.startTimer(r.seconds.toLong(), "Mini-set: ${p.name}") } }
+            p.miniRest?.let { r ->
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End) {
+                    SmallAction("Mini ${durationText(r.seconds.toDouble())}") { vm.startTimer(r.seconds.toLong(), "Mini-set: ${p.name}") }
+                }
             }
             if (noteOpen) {
+                Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = l.note, onValueChange = { vm.setNote(i, it) }, placeholder = { Text("Note") },
                     singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
@@ -654,18 +848,18 @@ private fun SetRow(
 
 /** Borderless field: the value large, its unit small underneath. */
 @Composable
-private fun NumberField(value: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier) {
+private fun NumberField(value: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier, large: Boolean = false) {
     val numeric = label in setOf("kg", "reps", "m") && value.none { it.isLetter() }
     Column(modifier) {
         BasicTextField(
             value = value,
             onValueChange = onChange,
             singleLine = true,
-            textStyle = MaterialTheme.typography.titleMedium.copy(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium),
+            textStyle = (if (large) MaterialTheme.typography.displaySmall else MaterialTheme.typography.titleMedium).copy(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Decimal else KeyboardType.Ascii),
             modifier = Modifier.fillMaxWidth(),
         )
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, style = if (large) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

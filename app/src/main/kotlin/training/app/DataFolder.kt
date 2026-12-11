@@ -62,6 +62,11 @@ class Prefs(context: Context) {
         get() = sp.getString("program", null)
         set(v) = sp.edit().putString("program", v).apply()
 
+    /** Session view: true for the one-exercise focus page, false for the full list. */
+    var focus: Boolean
+        get() = sp.getBoolean("focus", true)
+        set(v) = sp.edit().putBoolean("focus", v).apply()
+
     /** The session being logged, as log text, so a killed app can pick it up again. */
     var draft: String?
         get() = sp.getString("draft", null)
