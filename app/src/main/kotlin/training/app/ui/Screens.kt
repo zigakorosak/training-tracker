@@ -40,7 +40,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import training.app.LineState
 import training.app.ProgramCard
 import training.app.R
@@ -250,6 +253,9 @@ private fun valueLabel(p: PrescribedLine): String = when (p.sets?.targets?.first
 @Composable
 private fun HomeScreen(vm: SessionViewModel, s: Screen.Home, onPickFolder: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(s.message) { s.message?.let { snackbar.showSnackbar(it) } }
     Scaffold(
@@ -275,7 +281,6 @@ private fun HomeScreen(vm: SessionViewModel, s: Screen.Home, onPickFolder: () ->
                 actions = {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Menu") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("Reload files") }, onClick = { menu = false; vm.home() })
                         DropdownMenuItem(text = { Text("Pick another folder") }, onClick = { menu = false; onPickFolder() })
                     }
                 },
@@ -283,12 +288,29 @@ private fun HomeScreen(vm: SessionViewModel, s: Screen.Home, onPickFolder: () ->
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        // pull down: read the folder again and look for a new app version, both at once
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = {
+                scope.launch {
+                    refreshing = true
+                    val update = coroutineScope {
+                        launch { vm.refreshHome() }
+                        async { Updater.check(context, force = true) }.await()
+                    }
+                    refreshing = false
+                    snackbar.showSnackbar(if (update != null) "Files reloaded. Version $update is available" else "Files reloaded. App is up to date")
+                }
+            },
+            modifier = Modifier.fillMaxSize().padding(padding),
         ) {
-            items(s.programs, key = { it.file }) { c -> ProgramItem(c) { vm.openProgram(c.file) } }
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(s.programs, key = { it.file }) { c -> ProgramItem(c) { vm.openProgram(c.file) } }
+            }
         }
     }
 }

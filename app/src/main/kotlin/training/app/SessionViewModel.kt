@@ -145,15 +145,22 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     /** The program list, each with its next session. */
     fun home(message: String? = null, resume: Boolean = false) {
         if (_screen.value !is Screen.Home) _screen.value = Screen.Loading
-        viewModelScope.launch {
-            val ws = readWorkspace() ?: return@launch
-            if (ws.programs.isEmpty()) return@launch run { _screen.value = Screen.Problem("No program in ${prefs.folder}/programs") }
+        viewModelScope.launch { showHome(message, resume) }
+    }
+
+    /** Pull to refresh on the home screen: reads the folder again (new or changed files). */
+    suspend fun refreshHome() = showHome()
+
+    private suspend fun showHome(message: String? = null, resume: Boolean = false) {
+        run {
+            val ws = readWorkspace() ?: return
+            if (ws.programs.isEmpty()) return run { _screen.value = Screen.Problem("No program in ${prefs.folder}/programs") }
             val date = today()
             val draftName = restoredSessionName(date)?.lowercase()
             if (resume && draftName != null) {
                 val p = ws.programs.firstOrNull { it.file == prefs.program && draftName in sessionNames(it) }
                     ?: ws.programs.firstOrNull { draftName in sessionNames(it) }
-                if (p != null) return@launch openProgram(p.file)
+                if (p != null) return openProgram(p.file)
             }
             val cards = ws.programs.mapNotNull { p ->
                 runCatching {

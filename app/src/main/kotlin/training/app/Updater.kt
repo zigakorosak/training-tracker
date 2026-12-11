@@ -38,10 +38,15 @@ object Updater {
     fun installedVersion(context: Context): String =
         context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0"
 
-    /** Once per process: finds a release newer than the installed version. Offline or rate-limited: stays quiet. */
-    suspend fun check(context: Context) {
-        if (checked) return
+    /**
+     * Finds a release newer than the installed version: once per process, or again with [force] (pull to refresh).
+     * Offline or rate-limited: stays quiet. Returns the newer version, or null.
+     */
+    suspend fun check(context: Context, force: Boolean = false): String? {
+        if (checked && !force) return (_state.value as? State.Available)?.version
         checked = true
+        // a download or install in progress is left alone
+        if (_state.value is State.Downloading || _state.value is State.Installing) return null
         val installed = installedVersion(context)
         val found = withContext(Dispatchers.IO) {
             runCatching {
@@ -65,8 +70,12 @@ object Updater {
             }.getOrNull()
         }
         if (found != null && compareVersions(found.first, installed) > 0) {
-            _state.value = State.Available(found.first, found.second)
+            if (_state.value !is State.Failed || (_state.value as State.Failed).version != found.first) {
+                _state.value = State.Available(found.first, found.second)
+            }
+            return found.first
         }
+        return null
     }
 
     /** Downloads the APK and hands it to the system installer, which asks the user to confirm. */
