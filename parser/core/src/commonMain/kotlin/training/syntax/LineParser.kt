@@ -327,7 +327,7 @@ fun parseResult(text: String, line: Int, r: Reporter): Result {
     }
     val words = body.split(Regex("""\s+""")).filter { it.isNotEmpty() }
     var i = 0
-    fun looksLikeValue(w: String) = w.startsWith("@") || w.startsWith("#") || w.first().isDigit() ||
+    fun looksLikeValue(w: String) = w.startsWith("@") || w.startsWith("#") || w.first().isDigit() || w.startsWith("-") ||
         reMarks.matches(w.substringBefore(',')) || w.startsWith("rpe") || w == "hold" || Regex("""^p\w+\.\d+$""").matches(w)
     while (i < words.size && !looksLikeValue(words[i].lowercase())) i++
     val substitute = words.subList(0, i).joinToString(" ").takeIf { it.isNotEmpty() }
@@ -357,6 +357,7 @@ fun parseResult(text: String, line: Int, r: Reporter): Result {
 }
 
 private fun parseSetResult(v: String, line: Int, r: Reporter): SetResult? {
+    if (v == "-") return SetResult.Missed
     if (v.toIntOrNull() != null) return SetResult.Reps(v.toInt())
     if (reParts.matches(v)) return SetResult.Parts(v.split('+').map { it.toInt() })
     if (reMarks.matches(v)) return SetResult.MakeMiss(v)

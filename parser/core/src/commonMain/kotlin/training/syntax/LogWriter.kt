@@ -21,6 +21,7 @@ fun renderSetResult(v: SetResult): String = when (v) {
     is SetResult.Parts -> v.parts.joinToString("+")
     is SetResult.MakeMiss -> v.marks
     is SetResult.Timed -> fmtDuration(Duration(v.seconds))
+    SetResult.Missed -> "-"
     is SetResult.Distance -> if (v.metres >= 1000 && v.metres % 1000 == 0.0) "${fmtNum(v.metres / 1000)}km" else "${fmtNum(v.metres)}m"
 }
 

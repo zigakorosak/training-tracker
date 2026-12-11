@@ -78,6 +78,8 @@ class LineParserTest {
     @Test fun legacyOneValueMeansAllSets() {
         assertEquals(3, setsDone(ok("Bs @110 3x6 [@110 6]")))
         assertEquals(2, setsDone(ok("Curl @15 3x10 [@15 10,9]")))
+        assertEquals(1, setsDone(ok("Curl @15 3x10 [@15 10,-,-]")))
+        assertFalse(fullHit(ok("Curl @15 3x10 [@15 10,-,10]")))
     }
 
     @Test fun nameStopsAtTokens() {

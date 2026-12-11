@@ -341,6 +341,7 @@ D. Back Squat @ 3x10 [Leg Press @140 10,10,9]
 
 - Inside `[ ]` the same token syntax applies, minus `Nx`: resolved load, reps per set, RPE, make/miss.
 - Counts follow program rules: one value = all sets, N values = one per set; unentered values are left out.
+- `-` marks a planned set that was not done: `[@100 5,-,-]` is one set of 5 out of three (a single `5` would mean all three).
 - Make/miss is per rep: `o` made, `x` missed; complexes in complex order.
 - Rest-pause sets log as activation + mini-sets: `[@50 10+5+3+1]`.
 - Loads are stored resolved (kg), so later max changes never alter history.

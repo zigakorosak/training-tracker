@@ -9,8 +9,8 @@ fun setsDone(ex: ExerciseLine, myoWeight: Int = 3): Int {
     val spec = ex.sets
     val n = when {
         res.sets.isEmpty() -> 0
-        res.sets.size == 1 && spec?.count != null -> spec.count
-        else -> res.sets.size
+        res.sets.size == 1 && res.sets[0] != SetResult.Missed && spec?.count != null -> spec.count
+        else -> res.sets.count { it != SetResult.Missed }
     }
     val myo = spec?.targets?.any { it is Target.Myo } == true
     return if (myo) n * myoWeight else n

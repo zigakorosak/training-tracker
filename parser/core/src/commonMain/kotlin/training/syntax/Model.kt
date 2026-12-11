@@ -83,6 +83,9 @@ sealed interface SetResult {
 
     data class Timed(val seconds: Double) : SetResult
     data class Distance(val metres: Double) : SetResult
+
+    /** `-`: a planned set that was not done. */
+    data object Missed : SetResult
 }
 
 /** Everything inside `[ ]` on a log line. */
