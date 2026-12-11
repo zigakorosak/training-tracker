@@ -6,7 +6,7 @@ The tracker reads plain markdown program files and writes plain markdown logs; a
 
 - **Platform (decided 2026-12-11):** native Android app in Kotlin on a folder synced with Syncthing. The parser is a Kotlin Multiplatform library shared by the app, a desktop CLI (JVM) and a later Obsidian plugin (Kotlin/JS). Native because the app needs a floating bubble, home-screen widget, background rest timer (foreground service), keep-screen-on and full file access, none of which a web view can do.
 - **Program files** are authored by hand; the app only reads them.
-- **Logs** are the only history: the app scans them on startup (≈10,000 lines/year parses in milliseconds), no database or cache.
+- **Logs** are the only history: the app scans them on startup (~10,000 lines/year parses in milliseconds), no database or cache.
 - **State** (next weight, next session) is derived from program + logs, never stored separately.
 
 ```
@@ -16,6 +16,23 @@ training/
   body/          body measurements, one file per year (bw-2026.md)
   generated/     combined log with current state on top; rebuilt, parser ignores
 ```
+
+### Writing style
+
+Good practice for programs, logs and notes. The parser does not require either rule.
+
+- Put a blank line between exercises. Lines of one superset stay on consecutive lines, so the group reads as one block:
+
+```
+A. Back squat @ 3x5 r3min
+
+B. Chest supported row @ 3x10
+B. Incline db press @ 3x10
+
+C. Plank 3x45s
+```
+
+- Use only characters on a normal keyboard: `->` not an arrow, `-` for ranges (`8-12`), `x` not a times sign, `>=`, `...`. The app writes logs the same way.
 
 ## Program preamble
 
@@ -138,7 +155,7 @@ Load is a single `@` token; bare numbers use the preamble unit.
 | Syntax | Meaning |
 | --- | --- |
 | no @ | unspecified, chosen on the day |
-| `@` | working weight from logs; none found → chosen on the day |
+| `@` | working weight from logs; none found -> chosen on the day |
 | `@100` | fixed load |
 | `@0` | nothing on the bar |
 | `@100,105,110` | one load per set |
@@ -146,7 +163,7 @@ Load is a single `@` token; bare numbers use the preamble unit.
 | `@110%sn` | 110% of the training max with alias `sn` (alias is one token) |
 | `@bw` | bodyweight exercise, no added load |
 | `@bw+20` | bodyweight + 20 |
-| `@bw-20` | assisted, bodyweight − 20 |
+| `@bw-20` | assisted, bodyweight - 20 |
 | `@bw65%` | 65% of bodyweight (push-ups) |
 | `@bw65%+20` | 65% of bodyweight + 20 |
 | `@rpe8` | weight chosen to hit RPE 8 for the given reps |
@@ -191,7 +208,7 @@ A rep range is a stage progression: the load stays and the reps climb together, 
 | Syntax | Meaning |
 | --- | --- |
 | `3x2-3` | start at 3x2; when every set makes its reps, next time 3x3; when every set makes 3, +1 jump and back to 3x2 |
-| `3x8-12` | the same, in steps of one rep: 3x8, 3x9 … 3x12, then +1 jump and 3x8 |
+| `3x8-12` | the same, in steps of one rep: 3x8, 3x9 ... 3x12, then +1 jump and 3x8 |
 
 - The current stage is not written in the program; it comes from history, the same way the working weight does. A missed stage repeats.
 - The log line keeps the range and the brackets hold the reps done: `A. Snatch @60 3x2-3 [@60 3,3,3]`.
@@ -206,7 +223,7 @@ Modifiers take a short or long keyword, with or without a space.
 
 | Modifier | Forms | Notes |
 | --- | --- | --- |
-| Rest | `r90`, `r90s`, `r90sec`, `r2min`, `rest 2min`, `r0` | bare number = seconds; `m` is never minutes; missing → default by precedence (headings, preamble, logged, 120s); not inherited within groups |
+| Rest | `r90`, `r90s`, `r90sec`, `r2min`, `rest 2min`, `r0` | bare number = seconds; `m` is never minutes; missing -> default by precedence (headings, preamble, logged, 120s); not inherited within groups |
 | Every | `e1min`, `e90s`, `every 1min`, add `all` for one slot per round | set starts on a clock instead of rest after; inherited |
 | Cap | `cap10min` | ends a group after this time; inherited |
 | Tempo | `t3010`, `t30X1`, `tempo 3010` | `X`/`x` = explosive |
@@ -225,7 +242,7 @@ Jump resolution, most specific first:
 3. `jumps` in the preamble
 4. sticky value from history (log lines and `!jump`)
 5. `jump` in the preamble, if set
-6. ask once: "next weight?" → the answer is logged and the difference becomes the exercise's jump
+6. ask once: "next weight?" -> the answer is logged and the difference becomes the exercise's jump
 
 An asked value is stored in the session log with a comment:
 
@@ -233,11 +250,11 @@ An asked value is stored in the session log with a comment:
 A. Curl @17.5 3x10 j2.5 // asked: progressed from 15
 ```
 
-The parser does not flag program loads below history (deloads are deliberate). The app shows the last result next to each prescription instead, and flags only large jumps above history (roughly +15–20%) as likely typos.
+The parser does not flag program loads below history (deloads are deliberate). The app shows the last result next to each prescription instead, and flags only large jumps above history (roughly +15-20%) as likely typos.
 
 ## Progression
 
-Progressions are named rules with arguments, resolved line → session heading → meso heading → preamble; double progression is the default for every `@` line with reps.
+Progressions are named rules with arguments, resolved line -> session heading -> meso heading -> preamble; double progression is the default for every `@` line with reps.
 
 **Built-in**
 
@@ -258,19 +275,19 @@ Fixed loads (`@100`), percentages (`@75%`) and RPE loads (`@rpe8`) do not progre
 A session that looks the same or worse is not evidence of a stall: performance depends on what came earlier in the session, and a technique reset or form cleanup can lower the numbers while the muscle is hit more effectively. Only the lifter can judge that, so the tools report numbers and never label a lift as stalled or suggest a deload or a lower max.
 
 - double: a set that misses the target simply does not trigger the increase prompt.
-- Targets are always the current program line's: the logged reps are compared with them, not with the prescription copied into the old log. A raised target (3x8 → 3x10) keeps the weight until the new target is reached, and hand-written logs that record what was done as the prescription work the same way.
+- Targets are always the current program line's: the logged reps are compared with them, not with the prescription copied into the old log. A raised target (3x8 -> 3x10) keeps the weight until the new target is reached, and hand-written logs that record what was done as the prescription work the same way.
 - percentage: missed reps are logged as performed; the training max changes only when edited.
 - steps/custom: missing the target keeps the cycle on the current step.
 - Deloads are scheduled with a `d` in the meso pattern (`## Base x/x/x/d`) or taken on demand; either way the session header is marked (`# 2026-12-14 A deload meso1.4`) and the `deload` profile (default: half the sets, same weights) is applied at runtime. The program file is never edited.
 - `nodeload` keeps full dose: on an exercise line it exempts that line (mobility, stretching, a lift you want to keep pushing), and the line progresses as usual; on a `###` session heading it exempts the whole day, which is then not marked as a deload; on a `##` meso heading, the whole meso. The token is copied into the log like the rest of the line, so history knows the line was not deloaded.
-- In a deload log the line carries that day's set count (`3x5` → `2x5`), so the log means the same if the profile changes later; loads are in the brackets as always.
+- In a deload log the line carries that day's set count (`3x5` -> `2x5`), so the log means the same if the profile changes later; loads are in the brackets as always.
 - A deload never moves progression: loads stay at the last normal session (no increase, no new stage or step), and deload sessions are skipped when the next weights are worked out.
 
 ## Program structure
 
 A program is sessions grouped into mesocycles; settings live on heading lines as tokens, and per-microcycle variation lives inline with `/`.
 
-- **Microcycle** = one pass through the rotation (A → B → C), not a calendar week.
+- **Microcycle** = one pass through the rotation (A -> B -> C), not a calendar week.
 - **Mesocycle** = a `##` section lasting a set number of micros.
 - **Macrocycle** = the whole chain of mesos; `next: file.md` in the preamble chains to another file when one file gets too big.
 
@@ -278,7 +295,9 @@ A program is sessions grouped into mesocycles; settings live on heading lines as
 ## Accumulation x4 tm85% r90
 ### A r2min
 A. Snatch @70%/+5%*2/60% 5x3
+
 B. Back Squat @75%/80%/85%/65% 3x5
+
 C. Row 1x20min/+2min*2/20min
 ### B
 ...
@@ -301,7 +320,7 @@ C. Row 1x20min/+2min*2/20min
 - `/` separates values per micro: `@70%/75%/80%/60%`, `3x5/4x3/3x2`.
 - A relative value applies to the previous step: `+5%`, `+1`, `+2min`.
 - `*N` repeats a step: `@70%/+5%*2/60%` = 70, 75, 80, 60.
-- On a % base, `+5%` adds percentage points (70% → 75%); on a kg base it multiplies (100 → 105); `+5` adds 5 kg.
+- On a % base, `+5%` adds percentage points (70% -> 75%); on a kg base it multiplies (100 -> 105); `+5` adds 5 kg.
 - All `/` lists on a line have the same length or a single value.
 - A wave whose length differs from the meso's `x` is a parse error.
 - Position is stored in the session header: `# 2026-12-08 A meso2.3` = meso 2, micro 3.
@@ -334,8 +353,11 @@ A log line is the program line copied unchanged, plus any resolved settings (see
 ```
 # 2026-12-07 A
 A. Back Squat @ 3x10 [@100 10,10,10 hold]
+
 B. Curl @rpe8 3x12 [@15,15,12.5 12,12,12 rpe8,9,9 // grip gave out]
+
 C. Snatch + OHS @80% 5x1+2 [@76 ooo,ooo,oox,ooo,ooo]
+
 D. Back Squat @ 3x10 [Leg Press @140 10,10,9]
 ```
 
@@ -360,6 +382,7 @@ The app writes every default that applied as if the program had written it, so a
 ```
 # 2026-12-11 Full r120s pdouble
 A. Leg press @ 1xmyo10(r15s) j10 [@180 12+6+4+2+1]
+
 B. Curl @ 3x10 j2.5 [@15 10,10,10]
 ```
 
@@ -388,7 +411,7 @@ A. Back Squat @ 3x8 [@110 8,8,8]
 - Aliases match names (so `Squat` counts as Back Squat history) and act as max shortcuts (`@70%sq`).
 - Hard-coded fallbacks: kg, rest 120s, training max 90%, double progression, rotation in file order.
 
-**Precedence:** line → session heading → meso heading → program preamble → logged `!` changes → hard-coded fallbacks.
+**Precedence:** line -> session heading -> meso heading -> program preamble -> logged `!` changes -> hard-coded fallbacks.
 
 **Current state** (maxes, training maxes, aliases, jumps, working weights, program position) is written at the top of the generated combined log, so it is readable in one place; change it only with `!` lines.
 

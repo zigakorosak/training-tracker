@@ -91,6 +91,9 @@ fun sessionHeader(s: NextSession, extraTags: List<String> = emptyList()): String
 fun renderSession(s: NextSession, results: List<Result?>, tags: List<String> = emptyList()): String {
     val out = StringBuilder(sessionHeader(s, tags)).append('\n')
     s.lines.forEachIndexed { i, p ->
+        // a blank line between exercises; a superset stays together (spec: Writing style)
+        val g = p.source.group
+        if (i > 0 && (g == null || g != s.lines[i - 1].source.group)) out.append('\n')
         var r = results.getOrNull(i)
         var line = resolvedLineText(p, done = r != null)
         if (r != null && p.stepPosition != null && r.position == null) r = r.copy(position = "${resolveRuleName(p.progression)}.${p.stepPosition}")
