@@ -11,6 +11,18 @@ Logs a session on the phone from the same plain files the CLI reads. Kotlin + Je
 - Everything entered is saved as a draft after each change, so a killed app restores the session.
 - Finish writes `logs/YYYY-MM-DD.md` with the shared log writer (resolved settings, `-` for sets not done, `deload` header).
 
+## Install on the phone
+
+Open this link on the phone, download `training.apk` and open it:
+
+https://github.com/zigakorosak/training-tracker/releases/latest/download/training.apk
+
+Android asks once to allow installing apps from the browser. A newer release installs over the old one the same way and keeps the app's settings; your training files are never inside the app.
+
+## Release
+
+`scripts/release-app.sh` builds the signed, shrunk APK (about 2.5 MB), runs the tests and publishes it as a GitHub release (`app-vX.Y.Z`). Bump `versionCode` and `versionName` in `app/build.gradle.kts` first. The signing key is not in the repo: `trainingStoreFile` and `trainingStorePassword` in `~/.gradle/gradle.properties` point to it. Keep a backup of the key, because Android only installs updates signed with the same key (without it, uninstall and reinstall).
+
 ## Build
 
 Needs an Android SDK with platform 37 (`sdk.dir` in `../parser/local.properties`, or `ANDROID_HOME`). Without one the Gradle build simply leaves the app out.

@@ -12,8 +12,9 @@ android {
         applicationId = "training.app"
         minSdk = 30
         targetSdk = 37
+        // bump both for every release (scripts/release-app.sh reads versionName)
         versionCode = 1
-        versionName = "0.1"
+        versionName = "0.1.0"
     }
 
     buildFeatures { compose = true }
@@ -23,8 +24,26 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // Release signing: the key stays outside the repo. Set trainingStoreFile and trainingStorePassword
+    // in ~/.gradle/gradle.properties (see scripts/release-app.sh); without them only debug builds work.
+    val storeFile = providers.gradleProperty("trainingStoreFile").orNull
+    val storePassword = providers.gradleProperty("trainingStorePassword").orNull
+    if (storeFile != null && storePassword != null) {
+        signingConfigs.create("release") {
+            this.storeFile = file(storeFile)
+            this.storePassword = storePassword
+            keyAlias = "training"
+            keyPassword = storePassword
+        }
+    }
+
     buildTypes {
-        release { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            signingConfigs.findByName("release")?.let { signingConfig = it }
+        }
     }
 }
 
