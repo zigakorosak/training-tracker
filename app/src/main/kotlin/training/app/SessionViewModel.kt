@@ -24,11 +24,25 @@ data class LineState(
     val error: String? = null,
 )
 
+/** One program on the home screen, with its next session. */
+data class ProgramCard(
+    val file: String,
+    val name: String,
+    val session: String,
+    val meso: Int,
+    val micro: Int,
+    val deload: Boolean,
+    val lastDone: Day?,
+    val exercises: List<String>,
+    val inProgress: Boolean,
+)
+
 sealed interface Screen {
     data object PickFolder : Screen
     data object NeedPermission : Screen
     data object Loading : Screen
     data class Problem(val message: String) : Screen
+    data class Home(val programs: List<ProgramCard>, val message: String? = null) : Screen
     data class Session(
         val next: NextSession,
         val lines: List<LineState>,
@@ -46,12 +60,78 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     private var workspace: Workspace? = null
     private var program: Program? = null
 
+    private var resumed = false
+
+    /** First start resumes today's unfinished session; after that it shows the program list. */
     fun start() {
         when {
             !Environment.isExternalStorageManager() -> _screen.value = Screen.NeedPermission
             prefs.folder == null -> _screen.value = Screen.PickFolder
-            else -> load()
+            else -> home(resume = !resumed).also { resumed = true }
         }
+    }
+
+    private suspend fun readWorkspace(): Workspace? {
+        val folder = prefs.folder ?: run { _screen.value = Screen.PickFolder; return null }
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                val dir = File(folder)
+                require(File(dir, "logs").isDirectory || File(dir, "programs").isDirectory) {
+                    "No logs/ or programs/ in $folder"
+                }
+                Workspace.load(DataFolder(dir).readAll())
+            }
+        }
+        return result.getOrElse { _screen.value = Screen.Problem(it.message ?: it.toString()); null }
+            ?.also { workspace = it }
+    }
+
+    private fun sessionNames(p: Program) = p.mesos.flatMap { m -> m.sessions.map { it.name.lowercase() } }.toSet()
+
+    /** The program list, each with its next session. */
+    fun home(message: String? = null, resume: Boolean = false) {
+        if (_screen.value !is Screen.Home) _screen.value = Screen.Loading
+        viewModelScope.launch {
+            val ws = readWorkspace() ?: return@launch
+            if (ws.programs.isEmpty()) return@launch run { _screen.value = Screen.Problem("No program in ${prefs.folder}/programs") }
+            val date = today()
+            val draftName = restoredSessionName(date)?.lowercase()
+            if (resume && draftName != null) {
+                val p = ws.programs.firstOrNull { it.file == prefs.program && draftName in sessionNames(it) }
+                    ?: ws.programs.firstOrNull { draftName in sessionNames(it) }
+                if (p != null) return@launch openProgram(p.file)
+            }
+            val cards = ws.programs.mapNotNull { p ->
+                runCatching {
+                    val next = Resolver(ws, p).next(date)
+                    val names = sessionNames(p)
+                    ProgramCard(
+                        file = p.file,
+                        name = p.name,
+                        session = next.position.session,
+                        meso = next.position.meso,
+                        micro = next.position.micro,
+                        deload = next.deload,
+                        lastDone = ws.sessions.lastOrNull { it.name?.lowercase() in names }?.date,
+                        exercises = next.lines.map { it.name },
+                        inProgress = draftName != null && draftName in names,
+                    )
+                }.getOrNull()
+            }
+            val current = prefs.program ?: pickProgram(ws)?.file
+            _screen.value = Screen.Home(cards.sortedByDescending { it.file == current }, message)
+        }
+    }
+
+    fun openProgram(file: String) {
+        if (prefs.program != file) {
+            // a draft belongs to one program's session; starting another program replaces it
+            val draftName = prefs.draft?.let { parseLog(it, "draft").value.firstOrNull()?.name?.lowercase() }
+            val target = workspace?.programs?.firstOrNull { it.file == file }
+            if (draftName != null && target != null && draftName !in sessionNames(target)) prefs.draft = null
+        }
+        prefs.program = file
+        load()
     }
 
     fun folderPicked(path: String) {
@@ -63,21 +143,11 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Reads the folder, resolves the next session (or [session] if given) and restores a draft of it. */
     fun load(session: String? = null, message: String? = null) {
-        val folder = prefs.folder ?: return run { _screen.value = Screen.PickFolder }
         _screen.value = Screen.Loading
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val dir = File(folder)
-                    require(File(dir, "logs").isDirectory || File(dir, "programs").isDirectory) {
-                        "No logs/ or programs/ in $folder"
-                    }
-                    Workspace.load(DataFolder(dir).readAll())
-                }
-            }
-            val ws = result.getOrElse { _screen.value = Screen.Problem(it.message ?: it.toString()); return@launch }
-            workspace = ws
-            val prog = pickProgram(ws) ?: return@launch run { _screen.value = Screen.Problem("No program in $folder/programs") }
+            val ws = readWorkspace() ?: return@launch
+            val prog = ws.programs.firstOrNull { it.file == prefs.program } ?: pickProgram(ws)
+                ?: return@launch run { _screen.value = Screen.Problem("No program in ${prefs.folder}/programs") }
             program = prog
             val resolver = Resolver(ws, prog)
             val date = today()
@@ -114,7 +184,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         is Target.Myo -> t.target.toString()
         is Target.Complex -> t.parts.joinToString("+")
         is Target.Timed -> fmtDuration(Duration(t.seconds))
-        is Target.Distance -> "${fmtNum(t.metres)}m"
+        is Target.Distance -> fmtNum(t.metres) // shown with an "m" label; the log gets "20m"
         is Target.Stages -> t.low.toString()
         else -> ""
     }
@@ -176,9 +246,12 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
      * The bracket text for a line, or null when no set is done. Sets not done are `-`, so a single
      * done set out of several is not read as "every set" (spec: Log line).
      */
-    private fun resultText(l: LineState): String? {
+    private fun resultText(p: PrescribedLine, l: LineState): String? {
         if (l.sets.none { it.done }) return null
-        var values = l.sets.map { if (it.done) it.value.trim().ifEmpty { "0" } else "-" }
+        val metres = p.sets?.targets?.firstOrNull() is Target.Distance
+        var values = l.sets.map { e ->
+            if (!e.done) "-" else e.value.trim().ifEmpty { "0" }.let { if (metres && it.toDoubleOrNull() != null) "${it}m" else it }
+        }
         while (values.size > 2 && values.last() == "-") values = values.dropLast(1)
         val loads = l.sets.take(values.size).map { it.load.trim() }.filter { it.isNotEmpty() }
         val parts = mutableListOf<String>()
@@ -189,24 +262,26 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         return parts.joinToString(" ")
     }
 
-    private fun result(l: LineState): Pair<Result?, String?> {
-        val text = resultText(l) ?: return null to null
+    private fun result(p: PrescribedLine, l: LineState): Pair<Result?, String?> {
+        val text = resultText(p, l) ?: return null to null
         val r = Reporter("app")
         val res = parseResult(text, 1, r)
         return res to r.diagnostics.firstOrNull()?.message
     }
 
-    private fun validate(p: PrescribedLine, l: LineState) = l.copy(error = result(l).second)
+    private fun validate(p: PrescribedLine, l: LineState) = l.copy(error = result(p, l).second)
 
-    private fun results(s: Screen.Session) = s.lines.map { result(it).first }
+    private fun results(s: Screen.Session) = s.lines.mapIndexed { i, l -> result(s.next.lines[i], l).first }
 
     /** True when every planned set is done and reached its target: the moment to ask increase or hold. */
     fun allTargetsHit(s: Screen.Session, line: Int): Boolean {
         val p = s.next.lines[line]
         val l = s.lines[line]
+        // only a line with a weight to raise asks go up / hold (not timed drills, stretches or RPE-loaded work)
+        if (p.source.load == null || p.source.load is Load.Rpe) return false
         val planned = p.sets?.count ?: return false
         if (l.sets.count { it.done } < planned) return false
-        val r = result(l.copy(hold = false)).first ?: return false
+        val r = result(p, l.copy(hold = false)).first ?: return false
         return fullHit(p.source.copy(sets = p.sets, result = r), p.sets)
     }
 
@@ -219,7 +294,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
             saved.onSuccess {
                 prefs.draft = null
                 stopTimer()
-                load(message = "Saved logs/${it.name}")
+                home(message = "Saved logs/${it.name}")
             }.onFailure {
                 _screen.value = s.copy(message = "Could not save: ${it.message}")
             }
@@ -251,7 +326,13 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         return next.lines.mapIndexed { i, p ->
             val base = defaultState(p)
             val r = logged[i].result ?: return@mapIndexed base
-            val values = r.sets.map { if (it == SetResult.Missed) null else renderSetResult(it) }
+            val values = r.sets.map {
+                when (it) {
+                    SetResult.Missed -> null
+                    is SetResult.Distance -> fmtNum(it.metres)
+                    else -> renderSetResult(it)
+                }
+            }
             val loads = r.loads.map { l ->
                 when (l) {
                     is Load.Fixed -> fmtNum(l.values.first())

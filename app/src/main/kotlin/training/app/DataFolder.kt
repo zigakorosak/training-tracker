@@ -57,6 +57,11 @@ class Prefs(context: Context) {
         get() = sp.getString("folder", null)
         set(v) = sp.edit().putString("folder", v).apply()
 
+    /** File of the program last opened (as Program.file). */
+    var program: String?
+        get() = sp.getString("program", null)
+        set(v) = sp.edit().putString("program", v).apply()
+
     /** The session being logged, as log text, so a killed app can pick it up again. */
     var draft: String?
         get() = sp.getString("draft", null)

@@ -51,7 +51,7 @@ class RestTimerService : Service() {
         vm?.defaultVibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 400, 200, 400, 200, 600), -1))
         val nm = getSystemService(NotificationManager::class.java)
         stopForeground(STOP_FOREGROUND_REMOVE)
-        nm.notify(ID_DONE, baseBuilder().setContentTitle("Rest over").setContentText("Next set").setAutoCancel(true).build())
+        nm.notify(ID_DONE, baseBuilder(CHANNEL_DONE).setContentTitle("Rest over").setContentText("Next set").setAutoCancel(true).build())
         stopSelf()
     }
 
@@ -67,13 +67,13 @@ class RestTimerService : Service() {
         super.onDestroy()
     }
 
-    private fun baseBuilder(): Notification.Builder {
+    private fun baseBuilder(channel: String = CHANNEL): Notification.Builder {
         ensureChannel(this)
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE,
         )
-        return Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_timer).setContentIntent(open)
+        return Notification.Builder(this, channel).setSmallIcon(R.drawable.ic_timer).setContentIntent(open)
     }
 
     private fun notification(label: String, endsAtWall: Long): Notification {
@@ -96,7 +96,9 @@ class RestTimerService : Service() {
     data class Timer(val endsAt: Long, val totalSeconds: Long, val label: String)
 
     companion object {
-        private const val CHANNEL = "rest"
+        // the countdown is quiet (the app shows it); only "rest over" alerts
+        private const val CHANNEL = "timer"
+        private const val CHANNEL_DONE = "rest_over"
         private const val ID = 1
         private const val ID_DONE = 2
         private const val EXTRA_SECONDS = "seconds"
@@ -118,8 +120,12 @@ class RestTimerService : Service() {
 
         fun ensureChannel(context: Context) {
             val nm = context.getSystemService(NotificationManager::class.java)
+            nm.deleteNotificationChannel("rest") // 0.1/0.2: one loud channel for both
             if (nm.getNotificationChannel(CHANNEL) == null) {
-                nm.createNotificationChannel(NotificationChannel(CHANNEL, "Rest timer", NotificationManager.IMPORTANCE_HIGH))
+                nm.createNotificationChannel(NotificationChannel(CHANNEL, "Rest countdown", NotificationManager.IMPORTANCE_LOW))
+            }
+            if (nm.getNotificationChannel(CHANNEL_DONE) == null) {
+                nm.createNotificationChannel(NotificationChannel(CHANNEL_DONE, "Rest over", NotificationManager.IMPORTANCE_HIGH))
             }
         }
     }
