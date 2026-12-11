@@ -1,0 +1,442 @@
+package training.syntax
+
+import kotlin.math.round
+
+// Works out the next session of a program from the program file and the logs
+// (spec: Progression, History and jumps, Program structure, Settings changes).
+// State is never stored: everything here is recomputed from the files.
+
+/** Where the next session sits in the program; meso and micro are 1-based. */
+data class Position(val meso: Int, val micro: Int, val session: String)
+
+sealed interface ResolvedLoad {
+    /** A load in the program unit. [how] says where it came from, for display. */
+    data class Value(val kg: List<Double>, val how: String) : ResolvedLoad
+
+    /** Picked on the day: first time, `@rpe`, or the needed value is missing. */
+    data class Choose(val why: String) : ResolvedLoad
+}
+
+data class PrescribedLine(
+    val source: ExerciseLine,
+    val name: String,
+    /** Sets for this micro, with the current rep stage filled in. */
+    val sets: SetSpec?,
+    /** Current stage reps when the line uses rep stages (`3x2-3`). */
+    val stage: Int?,
+    val load: ResolvedLoad?,
+    val rest: Duration,
+    val miniRest: Duration?,
+    val jump: Double?,
+    val progression: String,
+    /** Position in a `steps` cycle (1-based) that this session uses. */
+    val stepPosition: Int?,
+    /** True when the load went up from the last session. */
+    val progressed: Boolean,
+    val last: HistoryRow?,
+    val alternatives: List<PrescribedLine>,
+    val notes: List<String>,
+)
+
+data class NextSession(
+    val program: Program,
+    val position: Position,
+    val date: Day,
+    /** Session-wide settings for the log header (spec: Resolved settings). */
+    val rest: Duration,
+    val progression: String,
+    val bodyweight: Double?,
+    /** True when [bodyweight] came from the preamble, not the body log; the log header then records `bw=`. */
+    val bodyweightFromPreamble: Boolean,
+    /** True when the program has waves or several mesos, so the header records `mesoM.N`. */
+    val recordsPosition: Boolean,
+    val lines: List<PrescribedLine>,
+    val notes: List<String>,
+)
+
+private const val FALLBACK_REST = 120.0
+private const val FALLBACK_TM = 90.0
+private const val FALLBACK_MYO_REST = 15.0
+
+/** `!` settings in force on a date (spec: Settings changes). */
+class LoggedSettings(ws: Workspace, date: Day) {
+    val maxes = mutableMapOf<String, Pair<Double, Double?>>()
+    val liftTm = mutableMapOf<String, Double>()
+    val jumps = mutableMapOf<String, Double>()
+    var tm: Double? = null
+    var rest: Duration? = null
+    var progression: String? = null
+    var unit: String? = null
+
+    init {
+        for (s in ws.sessions) {
+            if (s.date > date) break
+            for (e in s.entries) {
+                val st = (e as? Entry.Setting)?.setting ?: continue
+                apply(ws, st)
+            }
+        }
+    }
+
+    private fun apply(ws: Workspace, st: SettingLine) {
+        val words = st.args.split(Regex("""\s+""")).filter { it.isNotEmpty() }
+        fun nameAndRest(): Pair<String, List<String>> {
+            val i = words.indexOfFirst { it.first().isDigit() }
+            return if (i < 0) words.joinToString(" ") to emptyList() else words.subList(0, i).joinToString(" ") to words.subList(i, words.size)
+        }
+        when (st.key) {
+            "" -> { tm = null; rest = null; progression = null; unit = null }
+            "max" -> {
+                val (name, rest) = nameAndRest()
+                val k = ws.key(name)
+                val v = rest.firstOrNull()?.toDoubleOrNull()
+                if (v == null) maxes.remove(k) else maxes[k] = v to rest.getOrNull(1)?.let { pct(it) }
+            }
+            "tm" -> {
+                val (name, rest) = nameAndRest()
+                if (name.isEmpty()) tm = rest.firstOrNull()?.let { pct(it) }
+                else rest.firstOrNull()?.let { pct(it) }?.let { liftTm[ws.key(name)] = it } ?: liftTm.remove(ws.key(name))
+            }
+            "jump" -> {
+                val (name, rest) = nameAndRest()
+                rest.firstOrNull()?.toDoubleOrNull()?.let { jumps[ws.key(name)] = it } ?: jumps.remove(ws.key(name))
+            }
+            "rest" -> rest = words.firstOrNull()?.let { parseDuration(it) }
+            "progression" -> progression = words.firstOrNull()?.lowercase()?.removePrefix("p")
+            "unit" -> unit = words.firstOrNull()
+        }
+    }
+
+    private fun pct(s: String) = s.lowercase().removePrefix("tm").removeSuffix("%").toDoubleOrNull()
+}
+
+/** A progression name resolved to its rule. */
+sealed interface Rule {
+    data class Double(val jumps: Int, val jump: kotlin.Double?) : Rule
+    data object Hold : Rule
+    data class Steps(val name: String, val steps: List<Int>, val jump: kotlin.Double?) : Rule
+}
+
+internal fun resolveRule(p: String, preamble: Map<String, Any>, depth: Int = 0): Rule {
+    val name = p.substringBefore('(').substringBefore('.').lowercase()
+    val args = p.substringAfter('(', "").substringBefore(')')
+    val argJump = Regex("""j($NUM)""").find(args)?.groupValues?.get(1)?.toDouble()
+    name.toIntOrNull()?.let { return if (it == 0) Rule.Hold else Rule.Double(it, argJump) }
+    when (name) {
+        "double" -> return Rule.Double(1, argJump)
+        "hold" -> return Rule.Hold
+    }
+    @Suppress("UNCHECKED_CAST")
+    val defs = preamble["progressions"] as? Map<String, String> ?: emptyMap()
+    val def = defs.entries.firstOrNull { it.key.lowercase() == name }?.value
+    if (def != null && depth < 4) {
+        val words = def.trim().split(Regex("""\s+"""))
+        val defJump = Regex("""^j($NUM)$""").let { re -> words.firstNotNullOfOrNull { re.matchEntire(it)?.groupValues?.get(1)?.toDouble() } }
+        return when (words[0].lowercase()) {
+            "steps" -> Rule.Steps(name, words.drop(1).mapNotNull { it.toIntOrNull() }, argJump ?: defJump)
+            "double" -> Rule.Double(1, argJump ?: defJump)
+            "hold" -> Rule.Hold
+            else -> resolveRule(words[0], preamble, depth + 1)
+        }
+    }
+    return Rule.Double(1, argJump)
+}
+
+class Resolver(val ws: Workspace, val program: Program) {
+    private val pre = program.preamble
+
+    @Suppress("UNCHECKED_CAST")
+    private fun preMap(key: String): Map<String, String> =
+        (pre[key] as? Map<String, String> ?: emptyMap()).mapKeys { ws.key(it.key) }
+
+    private fun preString(key: String) = pre[key] as? String
+
+    /** Rotation from the preamble, else the session names of the meso in file order. */
+    fun rotation(meso: Meso): List<String> {
+        @Suppress("UNCHECKED_CAST")
+        val r = pre["rotation"] as? List<String>
+        return r ?: meso.sessions.map { it.name }
+    }
+
+    /** How many micros a meso lasts: its `x`, else its longest wave, else open-ended (null). */
+    fun microsOf(meso: Meso): Int? = meso.micros ?: meso.sessions.flatMap { it.exercises }
+        .maxOfOrNull { ex -> maxOf((ex.load as? Load.Wave)?.steps?.size ?: 0, ex.sets?.wave?.size ?: 0) }?.takeIf { it > 0 }
+
+    private val hasWaves = program.mesos.any { m -> m.sessions.any { s -> s.exercises.any { it.load is Load.Wave || it.sets?.wave != null } } }
+    val recordsPosition = program.mesos.size > 1 || hasWaves
+
+    /**
+     * The next position. The last logged session whose name is in the rotation decides it;
+     * `mesoM.N` on its header gives the micro (missing → meso 1, micro 1).
+     */
+    fun nextPosition(before: Day): Pair<Position, List<String>> {
+        val notes = mutableListOf<String>()
+        if (program.mesos.isEmpty()) return Position(1, 1, "") to listOf("program has no sessions")
+        val names = program.mesos.flatMap { m -> rotation(m) }.map { it.lowercase() }.toSet()
+        val last = ws.sessions.lastOrNull { it.date <= before && it.name?.lowercase() in names }
+        if (last == null) {
+            val first = rotation(program.mesos[0]).firstOrNull() ?: ""
+            notes += "no logged session from this program yet: starting at the beginning"
+            return Position(1, 1, first) to notes
+        }
+        var meso = last.meso?.first ?: 1
+        var micro = last.meso?.second ?: 1
+        val m = program.mesos.getOrElse(meso - 1) { program.mesos.last() }
+        val rot = rotation(m)
+        val i = rot.indexOfFirst { it.equals(last.name, ignoreCase = true) }
+        var next = i + 1
+        if (next >= rot.size) {
+            next = 0
+            micro++
+            val len = microsOf(m)
+            if (len != null && micro > len) {
+                micro = 1
+                meso++
+                if (meso > program.mesos.size) {
+                    notes += "program finished" + (preString("next")?.let { ": continue with $it" } ?: "; repeating the last meso")
+                    meso = program.mesos.size
+                }
+            }
+        }
+        val rot2 = rotation(program.mesos[meso - 1])
+        return Position(meso, micro, rot2[next.coerceAtMost(rot2.size - 1)]) to notes
+    }
+
+    fun next(date: Day, position: Position? = null): NextSession {
+        val (pos, posNotes) = position?.let { it to emptyList() } ?: nextPosition(date)
+        val notes = posNotes.toMutableList()
+        val meso = program.mesos[pos.meso - 1]
+        val session = meso.sessions.firstOrNull { it.name.equals(pos.session, ignoreCase = true) }
+        val logged = LoggedSettings(ws, date)
+        val baseRest = meso.settings.rest ?: preString("rest")?.let { parseDuration(it) } ?: logged.rest ?: Duration(FALLBACK_REST)
+        val baseProg = meso.settings.progression ?: preString("progression")?.removePrefix("p") ?: logged.progression ?: "double"
+        val bwLog = ws.bodyweight(date)
+        val bwPre = (meso.settings.values["bw"] ?: preString("bw"))?.toDoubleOrNull()
+        val bw = bwLog ?: bwPre
+        if (session == null) {
+            notes += "session ${pos.session} not found in meso ${meso.name}"
+            return NextSession(program, pos, date, baseRest, baseProg, bw, bwLog == null && bwPre != null, recordsPosition, emptyList(), notes)
+        }
+        val sessionRest = session.settings.rest ?: baseRest
+        val sessionProg = session.settings.progression ?: baseProg
+        val ctx = Ctx(date, pos, meso, session, logged, bw, sessionRest, sessionProg)
+        val lines = session.exercises.map { resolveLine(it, ctx) }
+        return NextSession(program, pos, date, sessionRest, sessionProg, bw, bwLog == null && bwPre != null && lines.any { it.source.load is Load.Bodyweight }, recordsPosition, lines, notes)
+    }
+
+    private class Ctx(
+        val date: Day, val pos: Position, val meso: Meso, val session: ProgramSession,
+        val logged: LoggedSettings, val bw: Double?, val rest: Duration, val progression: String,
+    )
+
+    private fun resolveLine(ex: ExerciseLine, c: Ctx): PrescribedLine {
+        val notes = mutableListOf<String>()
+        val k = ws.key(ex.name)
+        val rows = history(ws, ex.name).filter { it.date <= c.date }
+        val last = rows.lastOrNull()
+        val rest = ex.settings.rest ?: c.rest
+        val progName = ex.settings.progression ?: c.progression
+        val rule = resolveRule(progName, pre)
+        val ruleJump = when (rule) { is Rule.Double -> rule.jump; is Rule.Steps -> rule.jump; else -> null }
+        val jump = ex.settings.jump ?: ruleJump ?: c.session.settings.jump ?: c.meso.settings.jump ?: preMap("jumps")[k]?.toDoubleOrNull()
+            ?: stickyJump(k, c.logged) ?: preString("jump")?.toDoubleOrNull()
+        var sets = setsForMicro(ex.sets, c.pos.micro, ex.line, notes)
+        val myo = sets?.targets?.firstOrNull() as? Target.Myo
+        val miniRest = myo?.let { it.miniRest ?: Duration(FALLBACK_MYO_REST) }
+
+        var stage: Int? = null
+        var progressed = false
+        var stepPos: Int? = null
+        val load: ResolvedLoad? = when (val l = loadForMicro(ex.load, c.pos.micro)) {
+            null -> null
+            is Load.Fixed -> ResolvedLoad.Value(l.values, "fixed")
+            is Load.Rpe -> ResolvedLoad.Choose("pick the weight for RPE ${fmtNum(l.rpe)}")
+            is Load.Bodyweight -> c.bw?.let { bw ->
+                ResolvedLoad.Value(listOf(bw * (l.percent ?: 100.0) / 100 + l.offset), "bodyweight ${fmtNum(bw)}")
+            } ?: ResolvedLoad.Choose("no bodyweight logged yet")
+            is Load.Percent -> percentLoad(l, ex, c, notes)
+            is Load.Wave -> ResolvedLoad.Choose("bad wave")
+            Load.Working -> {
+                val stages = sets?.targets?.firstOrNull() as? Target.Stages
+                if (last == null) { stage = stages?.low; ResolvedLoad.Choose("first time: pick a weight") }
+                else {
+                    val lastKg = topLoad(last)
+                    if (lastKg == null) ResolvedLoad.Choose("last session has no load")
+                    else when {
+                        stages != null -> {
+                            val (st, bump) = stageState(rows, stages)
+                            stage = if (bump) stages.low else st
+                            if (bump) stepUp(lastKg, jump, rule, notes).also { progressed = it.second }.first
+                            else ResolvedLoad.Value(listOf(lastKg), "same weight, stage ${stage}")
+                        }
+                        rule is Rule.Hold -> ResolvedLoad.Value(listOf(lastKg), "hold")
+                        rule is Rule.Steps -> {
+                            val prev = last.line.result?.position?.substringAfter('.')?.toIntOrNull()
+                            val hit = fullHit(last.line, sets)
+                            val p = when {
+                                prev == null -> 1
+                                hit -> prev % rule.steps.size.coerceAtLeast(1) + 1
+                                else -> prev
+                            }
+                            stepPos = p
+                            val step = rule.steps.getOrNull(p - 1) ?: 0
+                            if (prev == null || !hit) ResolvedLoad.Value(listOf(lastKg), if (prev == null) "start of ${rule.name}" else "repeat step $p")
+                            else if (jump == null) ResolvedLoad.Choose("next weight? (no jump known for ${ex.name})")
+                            else {
+                                progressed = step != 0
+                                ResolvedLoad.Value(listOf(lastKg + step * jump), "step $p: ${if (step >= 0) "+" else ""}$step jump")
+                            }
+                        }
+                        rule is Rule.Double && fullHit(last.line, sets) -> stepUp(lastKg, jump?.let { it * rule.jumps }, rule, notes).also { progressed = it.second }.first
+                        else -> ResolvedLoad.Value(listOf(lastKg), if (last.line.result?.hold == true) "held last time" else "same weight")
+                    }
+                }
+            }
+        }
+        if (stage != null && sets != null) sets = sets.copy(targets = listOf(Target.Reps(stage!!)))
+        val alts = ex.alternatives.map { resolveLine(it.copy(alternatives = emptyList()), c) }
+        return PrescribedLine(ex, ex.name, sets, stage, load, rest, miniRest, jump, progName, stepPos, progressed, last, alts, notes)
+    }
+
+    private fun stepUp(lastKg: Double, jump: Double?, rule: Rule, notes: MutableList<String>): Pair<ResolvedLoad, Boolean> =
+        if (jump == null) ResolvedLoad.Choose("next weight? last ${fmtNum(lastKg)}; no jump known") to false
+        else ResolvedLoad.Value(listOf(lastKg + jump), "+${fmtNum(jump)} from ${fmtNum(lastKg)}") to true
+
+    private fun stickyJump(k: String, logged: LoggedSettings): Double? {
+        val fromLines = ws.sessions.flatMap { s -> s.exercises.filter { ws.key(it.name) == k && it.settings.jump != null } }.lastOrNull()?.settings?.jump
+        return logged.jumps[k] ?: fromLines
+    }
+
+    private fun percentLoad(l: Load.Percent, ex: ExerciseLine, c: Ctx, notes: MutableList<String>): ResolvedLoad {
+        val k = ws.key(l.alias ?: ex.name)
+        val pm = preMap("maxes")[k]?.split(Regex("""\s+"""))
+        val max = pm?.firstOrNull()?.toDoubleOrNull() ?: c.logged.maxes[k]?.first
+            ?: return ResolvedLoad.Choose("no max for ${ws.canonical(l.alias ?: ex.name)}: add !max")
+        val tm = ex.settings.tm ?: c.session.settings.tm ?: c.meso.settings.tm
+            ?: pm?.getOrNull(1)?.lowercase()?.removePrefix("tm")?.removeSuffix("%")?.toDoubleOrNull()
+            ?: c.logged.maxes[k]?.second ?: c.logged.liftTm[k]
+            ?: preString("tm")?.removeSuffix("%")?.toDoubleOrNull() ?: c.logged.tm ?: FALLBACK_TM
+        val kg = roundLoad(max * tm / 100 * l.percent / 100)
+        return ResolvedLoad.Value(listOf(kg), "${fmtNum(l.percent)}% of ${fmtNum(max)} × tm ${fmtNum(tm)}%")
+    }
+
+    /** Replays every logged session with rep stages: returns the next stage and whether the load goes up. */
+    private fun stageState(rows: List<HistoryRow>, range: Target.Stages): Pair<Int, Boolean> {
+        var stage = range.low
+        var bump = false
+        for (r in rows) {
+            val st = r.line.sets?.targets?.firstOrNull() as? Target.Stages
+            if (st == null) { stage = range.low; bump = false; continue }
+            if (bump) { stage = st.low; bump = false }
+            stage = stage.coerceIn(st.low, st.high)
+            val done = expandValues(r.line)
+            val n = r.line.sets?.count ?: done.size
+            val hit = r.line.result?.hold != true && done.size >= n && done.all { reps(it) >= stage }
+            if (hit) { if (stage >= st.high) bump = true else stage++ }
+        }
+        return stage.coerceIn(range.low, range.high) to bump
+    }
+
+    private fun setsForMicro(spec: SetSpec?, micro: Int, line: Int, notes: MutableList<String>): SetSpec? {
+        val wave = spec?.wave ?: return spec
+        val r = Reporter("")
+        var prev: SetSpec? = null
+        for ((i, step) in wave.withIndex()) {
+            val cur = if (step.startsWith("+") || step.startsWith("-")) prev?.let { relativeSets(it, step) }
+            else parseSets(if ('x' in step.lowercase()) step else "${spec.count ?: 1}x$step", line, r)
+            prev = cur ?: prev
+            if (i == (micro - 1).coerceAtMost(wave.size - 1)) break
+        }
+        if (r.diagnostics.isNotEmpty()) notes += r.diagnostics.map { it.message }
+        return prev?.copy(wave = null)
+    }
+
+    private fun relativeSets(prev: SetSpec, step: String): SetSpec {
+        val d = parseTarget(step.substring(1), 0, Reporter("")) ?: return prev
+        val sign = if (step.startsWith("-")) -1 else 1
+        val t = prev.targets.map { t ->
+            when {
+                t is Target.Reps && d is Target.Reps -> t.copy(reps = t.reps + sign * d.reps)
+                t is Target.Timed && d is Target.Timed -> Target.Timed(t.seconds + sign * d.seconds)
+                t is Target.Distance && d is Target.Distance -> Target.Distance(t.metres + sign * d.metres)
+                else -> t
+            }
+        }
+        return prev.copy(targets = t)
+    }
+
+    private fun loadForMicro(load: Load?, micro: Int): Load? {
+        if (load !is Load.Wave) return load
+        val r = Reporter("")
+        var cur: Load? = null
+        for ((i, step) in load.steps.withIndex()) {
+            cur = if ((step.startsWith("+") || step.startsWith("-")) && cur != null) relativeLoad(cur, step) else parseLoad(step, 0, r)
+            if (i == (micro - 1).coerceAtMost(load.steps.size - 1)) break
+        }
+        return cur
+    }
+
+    /** On a % base `+5%` adds points; on a kg base `+5%` multiplies and `+5` adds kg. */
+    private fun relativeLoad(prev: Load, step: String): Load {
+        val sign = if (step.startsWith("-")) -1 else 1
+        val body = step.substring(1)
+        val pct = body.endsWith("%")
+        val v = body.removeSuffix("%").toDoubleOrNull() ?: return prev
+        return when (prev) {
+            is Load.Percent -> prev.copy(percent = prev.percent + sign * v)
+            is Load.Fixed -> Load.Fixed(prev.values.map { if (pct) roundLoad(it * (1 + sign * v / 100)) else it + sign * v })
+            else -> prev
+        }
+    }
+}
+
+/** Logged set values with one value standing for every set. */
+internal fun expandValues(ex: ExerciseLine): List<SetResult> {
+    val res = ex.result ?: return emptyList()
+    val n = ex.sets?.count
+    return if (res.sets.size == 1 && n != null && n > 1) List(n) { res.sets[0] } else res.sets
+}
+
+/** Reps that count toward a target: the activation set of a rest-pause set, made reps of make/miss. */
+internal fun reps(v: SetResult): Int = when (v) {
+    is SetResult.Reps -> v.reps
+    is SetResult.Parts -> v.parts.first()
+    is SetResult.MakeMiss -> v.made
+    else -> 0
+}
+
+/**
+ * Did every set on this logged line reach [target] (spec: double progression)? `hold` means no.
+ * The target defaults to the line's own; the resolver passes the current program's, so a changed
+ * target, or a legacy line that wrote what was done as its prescription, is judged against the plan.
+ */
+fun fullHit(ex: ExerciseLine, target: SetSpec? = ex.sets): Boolean {
+    val spec = target ?: return false
+    val res = ex.result ?: return false
+    if (res.hold) return false
+    val n = spec.count ?: return false
+    val done = expandValues(ex)
+    if (done.size < n) return false
+    return done.withIndex().all { (i, v) ->
+        when (val t = spec.targetFor(i)) {
+            is Target.Reps -> reps(v) >= t.reps
+            is Target.Myo -> reps(v) >= t.target
+            is Target.Complex -> when (v) {
+                is SetResult.MakeMiss -> 'x' !in v.marks
+                is SetResult.Parts -> v.parts.sum() >= t.parts.sum()
+                else -> false
+            }
+            is Target.Timed -> v is SetResult.Timed && v.seconds >= t.seconds
+            is Target.Distance -> v is SetResult.Distance && v.metres >= t.metres
+            else -> false
+        }
+    }
+}
+
+/** Heaviest logged load on a line, or null. Bodyweight loads keep their offset only. */
+internal fun topLoad(row: HistoryRow): Double? =
+    row.line.result?.loads?.mapNotNull { (it as? Load.Fixed)?.values?.maxOrNull() }?.maxOrNull()
+
+internal fun roundLoad(v: Double) = round(v * 2) / 2
+
+fun fmtNum(v: Double) = if (v == v.toLong().toDouble()) v.toLong().toString() else ((round(v * 100) / 100).toString())

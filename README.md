@@ -36,13 +36,15 @@ cd parser
 cli/build/install/trening/bin/trening --dir ../examples check
 cli/build/install/trening/bin/trening --dir ../examples volume 4
 cli/build/install/trening/bin/trening --dir ../examples history squat
+cli/build/install/trening/bin/trening --dir ../examples next --log
 ```
 
 ## Status
 
 - Syntax spec v0 settled; covers supersets, alternatives, rest-pause (myo) sets, rep stages, waves, percentages, RPE, timed work, tags and settings.
 - Parser v0 reads every construct the examples use and reports problems as `file:line` diagnostics; analysis gives weekly sets per muscle and per-exercise history with estimated 1RM.
-- Not done: resolving a program into the next session, writing logs, the Android app (floating timer bubble, widget, background rest timer), an Obsidian plugin.
+- Next-session resolver: rotation and meso/micro position, double progression, rep stages, steps, hold, waves, percentage loads from maxes and training max, bodyweight loads, jump lookup; a writer turns the finished session into a log with the settings that applied.
+- Not done: deloads, program chaining, the Android app (floating timer bubble, widget, background rest timer), an Obsidian plugin.
 
 The tools report numbers and never label a lift as stalled: performance depends on what came earlier in the session, and a technique reset can look like a step back while working the muscle better. That call is the lifter's.
 

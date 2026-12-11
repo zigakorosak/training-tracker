@@ -9,3 +9,6 @@ kotlin {
         commonTest.dependencies { implementation(kotlin("test")) }
     }
 }
+
+// Multiplatform names its test task allTests; make `./gradlew test` run it too.
+tasks.register("test") { dependsOn("allTests") }

@@ -71,7 +71,8 @@ class LineParserTest {
 
     @Test fun substituteAndMarks() {
         assertEquals("Leg Press", ok("D. Back Squat @ 3x10 [Leg Press @140 10,10,9]").result!!.substitute)
-        assertEquals(SetResult.MakeMiss("oox"), ok("Snatch @60 3x1 [@60 o,o,x]").result!!.sets[2])
+        assertEquals(SetResult.MakeMiss("x"), ok("Snatch @60 3x1 [@60 o,o,x]").result!!.sets[2])
+        assertEquals(SetResult.MakeMiss("oox"), ok("Snatch + OHS @60 2x1+2 [@60 ooo,oox]").result!!.sets[1])
     }
 
     @Test fun legacyOneValueMeansAllSets() {

@@ -256,6 +256,7 @@ Fixed loads (`@100`), percentages (`@75%`) and RPE loads (`@rpe8`) do not progre
 A session that looks the same or worse is not evidence of a stall: performance depends on what came earlier in the session, and a technique reset or form cleanup can lower the numbers while the muscle is hit more effectively. Only the lifter can judge that, so the tools report numbers and never label a lift as stalled or suggest a deload or a lower max.
 
 - double: a set that misses the target simply does not trigger the increase prompt.
+- Targets are always the current program line's: the logged reps are compared with them, not with the prescription copied into the old log. A raised target (3x8 → 3x10) keeps the weight until the new target is reached, and hand-written logs that record what was done as the prescription work the same way.
 - percentage: missed reps are logged as performed; the training max changes only when edited.
 - steps/custom: missing the target keeps the cycle on the current step.
 - A confirmed deload marks the session header (`# 2026-12-14 A deload`) and applies the preamble `deload` profile at runtime; the program file is never edited.
@@ -432,7 +433,7 @@ Body measurements live in one file per year (`bw-2026.md`), one line per day: `M
 
 The core syntax is settled; the next step is a parser prototype tested on the real files in `logs/` and `programs/`.
 
-None at the moment.
+- **Rounding of percentage loads.** The resolver rounds to 0.5 kg; a preamble setting (e.g. `round: 2.5`) may be needed for barbell work.
 
 Settled:
 

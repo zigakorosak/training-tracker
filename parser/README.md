@@ -9,6 +9,8 @@ core/src/commonMain/kotlin/training/syntax/
   FileParsers.kt  logs, programs (with YAML preamble), body log
   Workspace.kt    a whole data folder: sessions, programs, body log, aliases
   Analysis.kt     sets done, weekly volume per muscle tag, history and estimated 1RM
+  Resolver.kt     next session of a program: position, loads, rep stages, steps, waves, %, bodyweight
+  LogWriter.kt    a session + results → log text with resolved settings
   Day.kt          dates without a library
 cli/              desktop command-line tool (JVM)
 ```
@@ -24,13 +26,13 @@ Needs JDK 21; `./gradlew` downloads Gradle and Kotlin on first use.
 trening --dir ../examples check
 trening --dir ../examples volume 4
 trening --dir ../examples history squat
+trening --dir ../examples next --log           # next session + a log block to fill in
 ```
 
 The parser never throws on bad input: it keeps what it can and returns diagnostics (`file:line: error: …`). Analysis only reports numbers; it never labels a lift as stalled (see the spec, Progression).
 
 ## Not done yet
 
-- Resolving programs into the next session: waves, percentages, progression state, rotation. Waves are parsed but kept as written.
-- Writing logs (resolved settings, `!` lines), the generated combined log.
+- Deloads (`deload` profile), `next:` program chaining, `e`/`cap` timing, `!` prompts (raise max, new jump).
+- The generated combined log with current state on top.
 - JS target for Obsidian; the Android app (needs the Android SDK).
-- Exercises without muscle tags (in a log line, a `!tags` line or a program) show as "untagged" in `volume`.

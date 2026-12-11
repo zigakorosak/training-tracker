@@ -1,6 +1,7 @@
 package training.cli
 
 import training.syntax.*
+import training.syntax.Target as SetTarget
 import java.io.File
 import kotlin.system.exitProcess
 
@@ -12,6 +13,10 @@ commands:
   check                 parse every file and list errors and warnings
   volume [WEEKS]        hard sets per muscle tag, last WEEKS weeks (default 8)
   history EXERCISE      every logged session of one exercise, with best set and estimated 1RM
+  next [options]        the next session of a program: loads, sets, stages, rest
+      --program NAME    program name or file (default: the only one, or the one last logged)
+      --date YYYY-MM-DD date of the session (default: today)
+      --log             also print a log block to fill in
 """
 
 fun loadDir(dir: File): Workspace {
@@ -41,8 +46,62 @@ fun main(argv: Array<String>) {
             if (args.size < 2) { System.err.print(USAGE); exitProcess(2) }
             printHistory(ws, args.drop(1).joinToString(" "))
         }
+        "next" -> printNext(ws, args.drop(1))
         else -> { System.err.print(USAGE); exitProcess(2) }
     }
+}
+
+private fun opt(args: List<String>, name: String) = args.indexOf(name).takeIf { it >= 0 }?.let { args.getOrNull(it + 1) }
+
+private fun pickProgram(ws: Workspace, wanted: String?): Program? {
+    if (wanted != null) return ws.programs.firstOrNull { it.name.equals(wanted, true) || it.file.endsWith(wanted) || it.file.endsWith("$wanted.md") }
+    if (ws.programs.size <= 1) return ws.programs.firstOrNull()
+    val lastName = ws.sessions.lastOrNull { s -> s.name != null && ws.programs.any { p -> p.mesos.any { m -> m.sessions.any { it.name.equals(s.name, true) } } } }?.name
+    return ws.programs.firstOrNull { p -> p.mesos.any { m -> m.sessions.any { it.name.equals(lastName, true) } } } ?: ws.programs.first()
+}
+
+private fun printNext(ws: Workspace, args: List<String>) {
+    val program = pickProgram(ws, opt(args, "--program")) ?: run { System.err.println("no program found"); exitProcess(2) }
+    val date = opt(args, "--date")?.let { Day.parse(it) ?: run { System.err.println("bad date"); exitProcess(2) } }
+        ?: java.time.LocalDate.now().let { Day(it.year, it.monthValue, it.dayOfMonth) }
+    val next = Resolver(ws, program).next(date)
+    val pos = next.position
+    println("${program.name}: ${pos.session} (meso ${pos.meso}, micro ${pos.micro}) on $date")
+    next.notes.forEach { println("  note: $it") }
+    println()
+    for (p in next.lines) {
+        val load = when (val l = p.load) {
+            is ResolvedLoad.Value -> "@" + l.kg.joinToString(",") { fmtNum(it) } + "  (${l.how})"
+            is ResolvedLoad.Choose -> "@?  (${l.why})"
+            null -> ""
+        }
+        val sets = p.sets?.let { s -> (s.count?.toString() ?: "?") + "x" + s.targets.joinToString(",") { describe(it) } } ?: ""
+        val group = p.source.group?.let { "$it. " } ?: ""
+        val extra = buildList {
+            add("rest ${fmtDuration(p.rest)}")
+            p.miniRest?.let { add("mini-sets ${fmtDuration(it)}") }
+            p.stage?.let { add("stage $it") }
+            p.stepPosition?.let { add("step $it") }
+        }.joinToString(", ")
+        println("$group${p.name}  $sets  $load".trimEnd())
+        println("    $extra" + (p.last?.let { "; last ${it.date}: [${it.line.raw.substringAfter('[', "").substringBefore(']')}]" } ?: ""))
+        if (p.alternatives.isNotEmpty()) println("    or: " + p.alternatives.joinToString(" | ") { a -> a.name + ((a.load as? ResolvedLoad.Value)?.let { " @" + fmtNum(it.kg.first()) } ?: "") })
+        p.notes.forEach { println("    note: $it") }
+    }
+    if ("--log" in args) {
+        println("\n--- log ---")
+        print(renderSession(next, next.lines.map { templateResult(it) }))
+    }
+}
+
+private fun describe(t: SetTarget): String = when (t) {
+    is SetTarget.Reps -> t.reps.toString() + (t.rpeCap?.let { "rpe${fmtNum(it)}" } ?: "")
+    is SetTarget.Stages -> "${t.low}-${t.high}"
+    is SetTarget.Complex -> t.parts.joinToString("+")
+    is SetTarget.Timed -> fmtDuration(Duration(t.seconds))
+    is SetTarget.Distance -> "${fmtNum(t.metres)}m"
+    is SetTarget.RpeTarget -> "rpe${fmtNum(t.rpe)}"
+    is SetTarget.Myo -> "myo${t.target}"
 }
 
 private fun check(ws: Workspace): Int {

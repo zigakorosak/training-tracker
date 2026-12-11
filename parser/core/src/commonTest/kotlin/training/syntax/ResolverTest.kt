@@ -1,0 +1,163 @@
+package training.syntax
+
+import kotlin.test.*
+
+class ResolverTest {
+    private val program = """
+        ---
+        program: T
+        rest: 90s
+        rotation: [A, B]
+        jump: 2.5
+        maxes:
+          Snatch: 100 tm100%
+        progressions:
+          saw: steps +1 +1 -2
+        ---
+        ## Base
+        ### A
+        A. Squat @ 3x5-7 r3min #quads
+        B. Curl @ 2x10 #biceps
+        C. Leg curl @ 1xmyo10 #hamstrings
+        ### B
+        A. Press @ 3x5 psaw
+        B. Row @ 3x8 phold
+        C. Dip @bw+10 3x8
+    """.trimIndent()
+
+    private fun ws(logs: String) = Workspace.load(mapOf("programs/t.md" to program, "logs/l.md" to logs, "bw-2026.md" to "0101 80"))
+
+    private fun next(logs: String, date: String = "2026-02-01"): NextSession {
+        val w = ws(logs)
+        assertEquals(emptyList(), w.diagnostics)
+        return Resolver(w, w.programs.single()).next(Day.parse(date)!!)
+    }
+
+    private fun NextSession.line(name: String) = lines.single { it.name == name }
+    private fun ResolvedLoad?.kg() = (this as ResolvedLoad.Value).kg.single()
+
+    @Test fun startsAtBeginningWithoutLogs() {
+        val n = next("# 2026-01-01\n!alias Squat = sq")
+        assertEquals(Position(1, 1, "A"), n.position)
+        assertTrue(n.line("Squat").load is ResolvedLoad.Choose)
+        assertEquals(5, n.line("Squat").stage)
+    }
+
+    @Test fun rotationAndDoubleProgression() {
+        val n = next(
+            """
+            # 2026-01-05 B
+            A. Press @ 3x5 psaw [@50 5]
+            # 2026-01-07 A
+            A. Squat @ 3x5-7 r3min [@100 5,5,5]
+            B. Curl @ 2x10 [@15 10,10]
+            C. Leg curl @ 1xmyo10 [@40 9+4+2+1]
+            """.trimIndent()
+        )
+        assertEquals("B", n.position.session)
+        val n2 = next(
+            """
+            # 2026-01-07 A
+            B. Curl @ 2x10 [@15 10,10]
+            C. Leg curl @ 1xmyo10 [@40 9+4+2+1]
+            # 2026-01-09 B
+            """.trimIndent()
+        )
+        assertEquals("A", n2.position.session)
+        assertEquals(2, n2.position.micro)
+        assertEquals(17.5, n2.line("Curl").load.kg())
+        assertTrue(n2.line("Curl").progressed)
+        assertEquals(40.0, n2.line("Leg curl").load.kg(), "activation 9 < 10: same weight")
+        assertEquals(15.0, n2.line("Leg curl").miniRest?.seconds)
+    }
+
+    @Test fun holdAndMissKeepWeight() {
+        val n = next("# 2026-01-07 A\nB. Curl @ 2x10 [@15 10,10 hold]\n# 2026-01-08 B")
+        assertEquals(15.0, n.line("Curl").load.kg())
+        val m = next("# 2026-01-07 A\nB. Curl @ 2x10 [@15 10,9]\n# 2026-01-08 B")
+        assertEquals(15.0, m.line("Curl").load.kg())
+    }
+
+    @Test fun repStages() {
+        val base = "# 2026-01-05 A\nA. Squat @ 3x5-7 [@100 5,5,5]\n"
+        assertEquals(6, next(base + "# 2026-01-06 B").line("Squat").stage)
+        val missed = next(base + "# 2026-01-07 A\nA. Squat @ 3x5-7 [@100 6,6,5]\n# 2026-01-08 B").line("Squat")
+        assertEquals(6, missed.stage)
+        assertEquals(100.0, missed.load.kg())
+        val top = next(base + "# 2026-01-07 A\nA. Squat @ 3x5-7 [@100 6]\n# 2026-01-09 A\nA. Squat @ 3x5-7 [@100 7]\n# 2026-01-10 B").line("Squat")
+        assertEquals(5, top.stage)
+        assertEquals(102.5, top.load.kg())
+        assertEquals(Target.Reps(5), top.sets!!.targets.single())
+    }
+
+    @Test fun judgedAgainstCurrentProgramTarget() {
+        // a legacy line wrote what was done (2x8) as its prescription; the program asks for 2x10
+        assertEquals(15.0, next("# 2026-01-07 legacy\nCurl @15 2x8 [@15 8]\n# 2026-01-08 B").line("Curl").load.kg())
+        assertEquals(17.5, next("# 2026-01-07 legacy\nCurl @15 2x12 [@15 12]\n# 2026-01-08 B").line("Curl").load.kg())
+    }
+
+    @Test fun stepsAndHoldRule() {
+        val n = next("# 2026-01-05 B\nA. Press @ 3x5 psaw [@50 5 psaw.1]\nB. Row @ 3x8 phold [@60 8]\n# 2026-01-06 A")
+        val press = n.line("Press")
+        assertEquals(2, press.stepPosition)
+        assertEquals(52.5, press.load.kg())
+        assertEquals(60.0, n.line("Row").load.kg())
+        val wrap = next("# 2026-01-05 B\nA. Press @ 3x5 psaw [@55 5 psaw.2]\n# 2026-01-06 A").line("Press")
+        assertEquals(3, wrap.stepPosition)
+        assertEquals(50.0, wrap.load.kg())
+    }
+
+    @Test fun bodyweightFromBodyLog() {
+        assertEquals(90.0, next("# 2026-01-05 A").line("Dip").load.kg())
+    }
+
+    @Test fun wavesAndMesos() {
+        val p = """
+            ---
+            rotation: [A]
+            maxes:
+              Snatch: 100 tm100%
+            ---
+            ## One x2
+            ### A
+            A. Snatch @70%/+5% 3x3/2
+            ## Two
+            ### A
+            A. Snatch @80% 3x1
+        """.trimIndent()
+        fun at(logs: String): NextSession {
+            val w = Workspace.load(mapOf("programs/p.md" to p, "logs/l.md" to logs))
+            assertEquals(emptyList(), w.diagnostics)
+            return Resolver(w, w.programs.single()).next(Day(2026, 2, 1))
+        }
+        val first = at("# 2026-01-01")
+        assertEquals(70.0, first.lines.single().load.kg())
+        val second = at("# 2026-01-05 A meso1.1")
+        assertEquals(Position(1, 2, "A"), second.position)
+        assertEquals(75.0, second.lines.single().load.kg())
+        assertEquals(Target.Reps(2), second.lines.single().sets!!.targets.single())
+        val third = at("# 2026-01-05 A meso1.2")
+        assertEquals(Position(2, 1, "A"), third.position)
+        assertEquals(80.0, third.lines.single().load.kg())
+    }
+
+    @Test fun writtenLogParsesBackWithResolvedSettings() {
+        val n = next("# 2026-01-07 A\nB. Curl @ 2x10 [@15 10,10]\n# 2026-01-09 B")
+        val results = n.lines.map { p ->
+            if (p.name == "Squat") null
+            else templateResult(p)!!.copy(sets = listOf(SetResult.Parts(listOf(10, 4, 2, 1))))
+        }
+        val text = renderSession(n, results, listOf("fasted"))
+        val back = parseLog(text, "out.md")
+        assertEquals(emptyList(), back.diagnostics, text)
+        val s = back.value.single()
+        assertEquals("A", s.name)
+        assertEquals(90.0, s.settings.rest?.seconds)
+        assertEquals(listOf("fasted"), s.tags)
+        val curl = s.exercises.single { it.name == "Curl" }
+        assertEquals(2.5, curl.settings.jump, text)
+        val legCurl = s.exercises.single { it.name == "Leg curl" }
+        assertEquals(Target.Myo(10, Duration(15.0)), legCurl.sets!!.targets.single())
+        assertNull(s.exercises.single { it.name == "Squat" }.result)
+    }
+}
