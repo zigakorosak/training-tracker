@@ -3,7 +3,9 @@ package training.app.ui
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -60,17 +62,30 @@ fun AppTheme(content: @Composable () -> Unit) {
             background = Color.Black,
             surface = Color.Black,
             surfaceDim = Color.Black,
+            surfaceBright = Color(0xFF1C1C1C),
             surfaceContainerLowest = Color.Black,
-            surfaceContainerLow = Color(0xFF0A0A0A),
-            surfaceContainer = Color(0xFF111111),
-            surfaceContainerHigh = Color(0xFF1A1A1A),
-            surfaceContainerHighest = Color(0xFF242424),
+            surfaceContainerLow = Color.Black,
+            surfaceContainer = Color(0xFF0C0C0C), // menus
+            surfaceContainerHigh = Color(0xFF121212), // dialogs
+            surfaceContainerHighest = Color(0xFF1A1A1A),
+            outlineVariant = Color(0xFF2C2C2C),
+            outline = Color(0xFF5C5C5C),
         )
     } else {
         dynamicLightColorScheme(context)
     }
     MaterialTheme(colorScheme = colors, content = content)
 }
+
+// ---- outlines --------------------------------------------------------------------------------------
+
+private val hairline = 1.dp
+
+@Composable
+private fun lineColor() = MaterialTheme.colorScheme.outlineVariant
+
+@Composable
+private fun outlinedCardColors() = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background)
 
 // ---- app shell ------------------------------------------------------------------------------------
 
@@ -108,7 +123,8 @@ fun App(vm: SessionViewModel, onPickFolder: () -> Unit, onGrantFiles: () -> Unit
 private fun UpdateBanner(state: Updater.State, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    Surface(color = MaterialTheme.colorScheme.primaryContainer, modifier = modifier.fillMaxWidth()) {
+    Surface(color = MaterialTheme.colorScheme.background, modifier = modifier.fillMaxWidth()) {
+      Column {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             val text = when (state) {
                 is Updater.State.Available -> "Version ${state.version} is available"
@@ -116,7 +132,7 @@ private fun UpdateBanner(state: Updater.State, modifier: Modifier = Modifier) {
                 is Updater.State.Installing -> "Installing ${state.version}…"
                 is Updater.State.Failed -> "Update failed: ${state.message}"
             }
-            Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
             when (state) {
                 is Updater.State.Available -> {
                     TextButton(onClick = { Updater.dismiss() }) { Text("Later") }
@@ -129,6 +145,8 @@ private fun UpdateBanner(state: Updater.State, modifier: Modifier = Modifier) {
                 else -> {}
             }
         }
+        HorizontalDivider(thickness = hairline, color = lineColor())
+      }
     }
 }
 
@@ -265,14 +283,15 @@ private fun ProgramItem(c: ProgramCard, onOpen: () -> Unit) {
     Card(
         onClick = onOpen,
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        colors = outlinedCardColors(),
+        border = BorderStroke(hairline, if (c.inProgress) MaterialTheme.colorScheme.primary else lineColor()),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(c.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                if (c.inProgress) Pill("In progress", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary)
-                else if (c.deload) Pill("Deload", MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
+                if (c.inProgress) Pill("In progress", MaterialTheme.colorScheme.primary)
+                else if (c.deload) Pill("Deload", MaterialTheme.colorScheme.tertiary)
             }
             Text(
                 (c.lastDone?.let { "Last trained ${it.pretty()}" } ?: "Not started") + " · meso ${c.meso}, week ${c.micro}",
@@ -292,19 +311,25 @@ private fun ProgramItem(c: ProgramCard, onOpen: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(16.dp))
-            Button(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
+            // filled only when there is something to get back to
+            val content: @Composable RowScope.() -> Unit = {
                 Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(if (c.inProgress) "Resume" else "Start")
             }
+            if (c.inProgress) Button(onClick = onOpen, modifier = Modifier.fillMaxWidth(), content = content)
+            else OutlinedButton(onClick = onOpen, modifier = Modifier.fillMaxWidth(), border = BorderStroke(hairline, MaterialTheme.colorScheme.outline), content = content)
         }
     }
 }
 
+/** Outlined label; [color] tints text and outline (muted by default). */
 @Composable
-private fun Pill(text: String, container: Color, content: Color, modifier: Modifier = Modifier) {
-    Surface(color = container, contentColor = content, shape = CircleShape, modifier = modifier) {
-        Text(text, Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
+private fun Pill(text: String, color: Color = Color.Unspecified, modifier: Modifier = Modifier) {
+    val c = if (color == Color.Unspecified) MaterialTheme.colorScheme.onSurfaceVariant else color
+    val border = if (color == Color.Unspecified) lineColor() else c.copy(alpha = 0.6f)
+    Surface(color = Color.Transparent, contentColor = c, shape = CircleShape, border = BorderStroke(hairline, border), modifier = modifier) {
+        Text(text, Modifier.padding(horizontal = 10.dp, vertical = 3.dp), style = MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -340,7 +365,7 @@ private fun SessionScreen(vm: SessionViewModel, s: Screen.Session, onPickFolder:
                                 Text(pos.session, fontWeight = FontWeight.SemiBold)
                                 if (s.next.deload) {
                                     Spacer(Modifier.width(8.dp))
-                                    Pill("Deload", MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
+                                    Pill("Deload", MaterialTheme.colorScheme.tertiary)
                                 }
                             }
                             Text(
@@ -369,7 +394,7 @@ private fun SessionScreen(vm: SessionViewModel, s: Screen.Session, onPickFolder:
                 LinearProgressIndicator(
                     progress = { if (totalSets == 0) 0f else doneSets.toFloat() / totalSets },
                     modifier = Modifier.fillMaxWidth().height(3.dp),
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    trackColor = lineColor(),
                     drawStopIndicator = {},
                     gapSize = 0.dp,
                 )
@@ -417,7 +442,9 @@ private fun BottomBar(vm: SessionViewModel, onFinish: () -> Unit) {
             delay(250)
         }
     }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxWidth()) {
+      Column {
+        HorizontalDivider(thickness = hairline, color = lineColor())
         Row(
             Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -445,6 +472,7 @@ private fun BottomBar(vm: SessionViewModel, onFinish: () -> Unit) {
             Spacer(Modifier.weight(1f))
             Button(onClick = onFinish) { Text("Finish") }
         }
+      }
     }
 }
 
@@ -454,7 +482,8 @@ private fun LineCard(vm: SessionViewModel, s: Screen.Session, i: Int, p: Prescri
     val allDone = l.sets.isNotEmpty() && l.sets.all { it.done }
     Card(
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        colors = outlinedCardColors(),
+        border = BorderStroke(hairline, lineColor()),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(16.dp)) {
@@ -463,11 +492,14 @@ private fun LineCard(vm: SessionViewModel, s: Screen.Session, i: Int, p: Prescri
                 p.source.group?.let { g ->
                     Box(
                         Modifier.size(28.dp).clip(CircleShape)
-                            .background(if (allDone) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer),
+                            .then(
+                                if (allDone) Modifier.background(MaterialTheme.colorScheme.primary)
+                                else Modifier.border(hairline, MaterialTheme.colorScheme.outline, CircleShape),
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (allDone) Icon(Icons.Default.Check, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary)
-                        else Text(g.toString(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                        else Text(g.toString(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Spacer(Modifier.width(10.dp))
                 }
@@ -493,11 +525,11 @@ private fun LineCard(vm: SessionViewModel, s: Screen.Session, i: Int, p: Prescri
             if (weight != null || chips.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    weight?.let { Pill(it, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer) }
+                    weight?.let { Pill(it, MaterialTheme.colorScheme.primary) }
                     if (load is ResolvedLoad.Value && p.progressed && p.jump != null) {
-                        Pill("+${fmtNum(p.jump!!)} kg", MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
+                        Pill("+${fmtNum(p.jump!!)} kg", MaterialTheme.colorScheme.tertiary)
                     }
-                    chips.forEach { Pill(it, MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurfaceVariant) }
+                    chips.forEach { Pill(it) }
                 }
             }
             p.last?.let { last ->
@@ -587,11 +619,16 @@ private fun SetRow(
     onToggle: () -> Unit,
 ) {
     val bg by animateColorAsState(
-        if (entry.done) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+        if (entry.done) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent,
         label = "set",
     )
+    val edge by animateColorAsState(
+        if (entry.done) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f) else lineColor(),
+        label = "edge",
+    )
+    val shape = RoundedCornerShape(14.dp)
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(bg)
+        Modifier.fillMaxWidth().clip(shape).background(bg).border(hairline, edge, shape)
             .padding(start = 14.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -602,12 +639,14 @@ private fun SetRow(
         }
         NumberField(entry.value, onValue, valueLabel, Modifier.weight(1f))
         Spacer(Modifier.width(8.dp))
-        FilledIconToggleButton(
+        OutlinedIconToggleButton(
             checked = entry.done,
             onCheckedChange = { onToggle() },
-            colors = IconButtonDefaults.filledIconToggleButtonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            border = if (entry.done) null else BorderStroke(hairline, MaterialTheme.colorScheme.outline),
+            colors = IconButtonDefaults.outlinedIconToggleButtonColors(
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                checkedContainerColor = MaterialTheme.colorScheme.primary,
+                checkedContentColor = MaterialTheme.colorScheme.onPrimary,
             ),
         ) { Icon(Icons.Default.Check, "Done") }
     }

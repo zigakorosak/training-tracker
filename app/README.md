@@ -7,7 +7,7 @@ Logs a session on the phone from the same plain files the CLI reads. Kotlin + Je
 - Asks once for "All files access" and the data folder (the one with `logs/`, `programs/`, `body/`; usually a Syncthing folder), then reads and writes it directly.
 - Home lists the programs in `programs/`, each with its next session, when it was last trained and whether a session is in progress; tap one to start or resume it. Back returns to the list and keeps what was entered.
 - The session screen shows each exercise as values, not log syntax: weight (and the increase), sets × target, rest, tempo, last result ("150 kg × 5 · 5 · 5"), alternatives, comments. The menu switches to another session of the program.
-- Dark theme is true black (AMOLED); light theme follows the system. Colours follow the wallpaper (Material You).
+- Dark theme is true black (AMOLED) with thin outlines instead of grey blocks; colour only marks what matters (weight, done sets, Resume, Finish). Light theme follows the system. Colours follow the wallpaper (Material You).
 - Each set has load and reps fields pre-filled from the plan (rest-pause sets take `10+5+3+1`); ✓ marks it done. When every set of a weighted lift hits its target it asks: go up next time or hold.
 - Rest timer: starts on ✓ (after the last exercise of a superset; on EMOM lines it counts the interval), runs as a foreground service with a quiet countdown notification; when rest is over it vibrates and alerts. The screen stays on during a session.
 - Updates itself from the GitHub releases (banner with Update; see below).
