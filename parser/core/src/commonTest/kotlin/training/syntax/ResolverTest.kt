@@ -36,6 +36,17 @@ class ResolverTest {
     private fun NextSession.line(name: String) = lines.single { it.name == name }
     private fun ResolvedLoad?.kg() = (this as ResolvedLoad.Value).kg.single()
 
+    @Test fun ignoredProgramIsSkipped() {
+        val ws = Workspace.load(mapOf(
+            "programs/draft.md" to "---\nprogram: Draft\nignore: true\n---\n### A\nA. Squat @ bad syntax ???\n",
+            "programs/kept.md" to "---\nprogram: Kept\nignore: false\n---\n### A\nA. Squat @100 3x5\n",
+        ))
+        assertEquals(listOf("Kept"), ws.programs.map { it.name })
+        assertTrue(ws.diagnostics.none { it.file == "programs/draft.md" }, "an ignored file reports nothing")
+        assertTrue(isIgnored("---\nIgnore: yes\n---\n"))
+        assertFalse(isIgnored("ignore: true\n"), "only the preamble counts")
+    }
+
     @Test fun startsAtBeginningWithoutLogs() {
         val n = next("# 2026-01-01\n!alias Squat = sq")
         assertEquals(Position(1, 1, "A"), n.position)

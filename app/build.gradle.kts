@@ -13,8 +13,8 @@ android {
         minSdk = 30
         targetSdk = 37
         // bump both for every release (scripts/release-app.sh reads versionName)
-        versionCode = 8
-        versionName = "0.5.0"
+        versionCode = 9
+        versionName = "0.5.1"
     }
 
     buildFeatures { compose = true }

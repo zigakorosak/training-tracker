@@ -100,6 +100,22 @@ private fun parseSessionHeader(text: String, n: Int, file: String, r: Reporter):
     return Session(file, n, date, name.ifEmpty { null }, run.deload, run.meso, run.settings, run.tags.toList(), emptyList())
 }
 
+/**
+ * `ignore: true` (or `yes`) in a program's preamble: the whole file is skipped, as if it were not there
+ * (spec: Program preamble). Read before parsing, so an unfinished program's errors don't show either.
+ */
+fun isIgnored(text: String): Boolean {
+    val all = lines(text)
+    if (all.firstOrNull()?.trim() != "---") return false
+    val key = Regex("""^ignore\s*:\s*(\S+)$""", RegexOption.IGNORE_CASE)
+    for (l in all.drop(1)) {
+        val t = l.trim()
+        if (t == "---") break
+        key.matchEntire(t)?.let { return it.groupValues[1].lowercase() in setOf("true", "yes") }
+    }
+    return false
+}
+
 fun parseProgram(text: String, file: String): Parsed<Program> {
     val r = Reporter(file)
     val all = lines(text)

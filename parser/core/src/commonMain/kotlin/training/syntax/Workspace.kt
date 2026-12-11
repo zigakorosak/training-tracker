@@ -41,6 +41,7 @@ class Workspace(
                 when {
                     !path.endsWith(".md") -> {}
                     path.startsWith("logs/") -> parseLog(text, path).let { sessions += it.value; diags += it.diagnostics }
+                    path.startsWith("programs/") && isIgnored(text) -> {}
                     path.startsWith("programs/") -> parseProgram(text, path).let { programs += it.value; diags += it.diagnostics }
                     path.startsWith("body/") && Regex("""^bw-(\d{4})\.md$""").matches(base) ->
                         parseBodyLog(text, path, base.substring(3, 7).toInt()).let { body += it.value; diags += it.diagnostics }

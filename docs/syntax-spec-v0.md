@@ -64,6 +64,7 @@ progressions:
 | Field | Meaning | Default |
 | --- | --- | --- |
 | program | program name | file name |
+| ignore | `true`: the parser skips the whole file (no program, no errors), e.g. a draft or an old program kept for reference | false |
 | unit | unit of bare numbers after @ | kg |
 | bw | bodyweight used when the body log has no entry on or before the session date | none (app asks once and logs it) |
 | rest | rest when a line has no r | 120s |
