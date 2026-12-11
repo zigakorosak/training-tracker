@@ -27,8 +27,9 @@ fun weeklyVolume(ws: Workspace): List<WeekVolume> {
     val programTags = mutableMapOf<String, List<String>>()
     for (p in ws.programs) for (m in p.mesos) for (s in m.sessions) for (ex in s.exercises) {
         if (ex.tags.isNotEmpty()) {
-            programTags[ws.key(ex.name)] = ex.tags
-            for (a in ex.alternatives) programTags.getOrPut(ws.key(a.name)) { a.tags }
+            val tags = ex.tags.filter { it != "none" }
+            programTags[ws.key(ex.name)] = tags
+            for (a in ex.alternatives) programTags.getOrPut(ws.key(a.name)) { a.tags.filter { it != "none" } }
         }
     }
     val sticky = mutableMapOf<String, List<String>>()

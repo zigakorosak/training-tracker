@@ -81,7 +81,9 @@ private fun printNext(ws: Workspace, args: List<String>) {
         val sets = p.sets?.let { s -> (s.count?.toString() ?: "?") + "x" + s.targets.joinToString(",") { describe(it) } } ?: ""
         val group = p.source.group?.let { "$it. " } ?: ""
         val extra = buildList {
-            add("rest ${fmtDuration(p.rest)}")
+            val every = p.source.settings.every
+            add(if (every != null) "every ${fmtDuration(every)}" else "rest ${fmtDuration(p.rest)}")
+            p.source.settings.cap?.let { add("cap ${fmtDuration(it)}") }
             p.miniRest?.let { add("mini-sets ${fmtDuration(it)}") }
             p.stage?.let { add("stage $it") }
             p.stepPosition?.let { add("step $it") }

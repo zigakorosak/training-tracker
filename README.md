@@ -15,7 +15,7 @@ A log line is the program line (exercise, load, sets × reps, settings, muscle t
 ```
 docs/syntax-spec-v0.md   the syntax: programs, logs, body measurements
 parser/                  Kotlin Multiplatform parser + desktop CLI
-examples/                made-up data folder: a program, two weeks of logs, a body log
+examples/                made-up data folder: two programs, two weeks of logs, a body log
 ```
 
 A data folder looks like this (the app is meant to run on a folder synced between phone and computer):
@@ -37,7 +37,13 @@ cli/build/install/trening/bin/trening --dir ../examples check
 cli/build/install/trening/bin/trening --dir ../examples volume 4
 cli/build/install/trening/bin/trening --dir ../examples history squat
 cli/build/install/trening/bin/trening --dir ../examples next --log
+cli/build/install/trening/bin/trening --dir ../examples next --program Maintenance
 ```
+
+## Example programs
+
+- `examples/programs/upper-lower.md`: a 4-day upper/lower split; the example logs follow it.
+- `examples/programs/maintenance.md`: every training quality at its minimum effective (maintenance) dose in four sessions a week: strength, hypertrophy, power, speed, agility, VO2max, Zone 2, anaerobic capacity, muscular endurance, mobility, flexibility, balance and tendon work, with a deload every sixth week. It uses most of the syntax: percentage waves, alias loads, complexes, rest-pause sets, rep stages, alternatives, supersets, an alternating EMOM, an AMRAP, timed and distance work, tempo, RPE caps and a custom progression.
 
 ## Status
 
