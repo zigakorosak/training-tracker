@@ -151,7 +151,10 @@ class InstallResultReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_SUCCESS -> Updater.dismiss() // normally the process is replaced before this
             else -> {
                 val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "status $status"
-                Updater.failed(version, url, if (status == PackageInstaller.STATUS_FAILURE_ABORTED) "Cancelled" else message)
+                Updater.failed(version, url, if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
+                    // Samsung's Auto Blocker cancels installs from outside the stores without saying so
+                    "cancelled (on Samsung, turn off Auto Blocker in Settings → Security and privacy, then Retry)"
+                } else message)
             }
         }
     }
