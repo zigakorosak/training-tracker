@@ -1,0 +1,49 @@
+# Training tracker
+
+A plain-file system for planning and logging strength training and body measurements. Every file is plain markdown that reads well in any editor or Obsidian; a parser reads the same files to work out progression, weekly volume and history. There is no database: the log files are the history.
+
+```
+# 2026-01-05 Lower A r120s pdouble
+A. Back squat @ 3x5-8 r3min #quads #glutes [@110 6,6,6]
+C. Leg press @ 1xmyo12(r15s) #quads [@160 13+5+4+2+1]
+```
+
+A log line is the program line (exercise, load, sets × reps, settings, muscle tags) with what was done in `[ ]`.
+
+## Contents
+
+```
+docs/syntax-spec-v0.md   the syntax: programs, logs, body measurements
+parser/                  Kotlin Multiplatform parser + desktop CLI
+examples/                made-up data folder: a program, two weeks of logs, a body log
+```
+
+A data folder looks like this (the app is meant to run on a folder synced between phone and computer):
+
+```
+programs/      programs, written by hand; the app only reads them
+logs/          one file per session, plus settings-only blocks
+bw-2026.md     body measurements, one line per day
+```
+
+## Try it
+
+Needs JDK 21.
+
+```
+cd parser
+./gradlew test installDist
+cli/build/install/trening/bin/trening --dir ../examples check
+cli/build/install/trening/bin/trening --dir ../examples volume 4
+cli/build/install/trening/bin/trening --dir ../examples history squat
+```
+
+## Status
+
+- Syntax spec v0 settled; covers supersets, alternatives, rest-pause (myo) sets, rep stages, waves, percentages, RPE, timed work, tags and settings.
+- Parser v0 reads every construct the examples use and reports problems as `file:line` diagnostics; analysis gives weekly sets per muscle and per-exercise history with estimated 1RM.
+- Not done: resolving a program into the next session, writing logs, the Android app (floating timer bubble, widget, background rest timer), an Obsidian plugin.
+
+The tools report numbers and never label a lift as stalled: performance depends on what came earlier in the session, and a technique reset can look like a step back while working the muscle better. That call is the lifter's.
+
+All data in `examples/` is made up.

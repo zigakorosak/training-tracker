@@ -1,0 +1,101 @@
+package training.syntax
+
+// Read-only views over a Workspace. These only report numbers: they never label a lift as
+// stalled or suggest a change (see spec, Progression: "The parser never flags stalls").
+
+/** Sets actually done on a log line: one value = every set, N values = N sets; a myo set counts [myoWeight]. */
+fun setsDone(ex: ExerciseLine, myoWeight: Int = 3): Int {
+    val res = ex.result ?: return 0
+    val spec = ex.sets
+    val n = when {
+        res.sets.isEmpty() -> 0
+        res.sets.size == 1 && spec?.count != null -> spec.count
+        else -> res.sets.size
+    }
+    val myo = spec?.targets?.any { it is Target.Myo } == true
+    return if (myo) n * myoWeight else n
+}
+
+data class WeekVolume(val week: Day, val sets: Map<String, Int>, val untagged: Map<String, Int>)
+
+/**
+ * Hard sets per muscle tag per week (Monday start).
+ * Tags come from log lines and `!tags` settings and are sticky per exercise; exercises never tagged
+ * in the logs fall back to the tags of the same exercise in a program file. `#none` = counts nowhere.
+ */
+fun weeklyVolume(ws: Workspace): List<WeekVolume> {
+    val programTags = mutableMapOf<String, List<String>>()
+    for (p in ws.programs) for (m in p.mesos) for (s in m.sessions) for (ex in s.exercises) {
+        if (ex.tags.isNotEmpty()) {
+            programTags[ws.key(ex.name)] = ex.tags
+            for (a in ex.alternatives) programTags.getOrPut(ws.key(a.name)) { a.tags }
+        }
+    }
+    val sticky = mutableMapOf<String, List<String>>()
+    val weeks = mutableMapOf<Long, Pair<MutableMap<String, Int>, MutableMap<String, Int>>>()
+    for (s in ws.sessions) for (entry in s.entries) {
+        (entry as? Entry.Setting)?.setting?.tags()?.let { (name, tags) ->
+            val k = ws.key(name)
+            when {
+                tags.isEmpty() -> sticky.remove(k)
+                tags == listOf("none") -> sticky[k] = emptyList()
+                else -> sticky[k] = tags
+            }
+        }
+        val ex = (entry as? Entry.Exercise)?.ex ?: continue
+        val name = ex.result?.substitute ?: ex.name
+        val k = ws.key(name)
+        if (ex.tags.isNotEmpty() && ex.result?.substitute == null) {
+            sticky[k] = if (ex.tags == listOf("none")) emptyList() else ex.tags
+        }
+        val n = setsDone(ex)
+        if (n == 0) continue
+        val tags = sticky[k] ?: programTags[k]
+        val (tagged, untagged) = weeks.getOrPut(s.date.weekStart().epochDay) { mutableMapOf<String, Int>() to mutableMapOf() }
+        if (tags == null) untagged[ws.canonical(name)] = (untagged[ws.canonical(name)] ?: 0) + n
+        for (t in tags ?: emptyList()) tagged[t] = (tagged[t] ?: 0) + n
+    }
+    return weeks.entries.sortedBy { it.key }.map { (e, v) -> WeekVolume(Day.fromEpochDay(e), v.first, v.second) }
+}
+
+data class SetPoint(val load: Double, val reps: Int) {
+    /** Epley; a single is its own max. */
+    val e1rm: Double get() = if (reps <= 1) load else load * (1 + reps / 30.0)
+}
+
+data class HistoryRow(val date: Day, val session: Session, val line: ExerciseLine, val best: SetPoint?)
+
+/** Every logged line for one exercise (aliases applied), with its best set by estimated 1RM. */
+fun history(ws: Workspace, exercise: String): List<HistoryRow> {
+    val k = ws.key(exercise)
+    return ws.sessions.flatMap { s ->
+        s.exercises.filter { ws.key(it.result?.substitute ?: it.name) == k && it.result != null }
+            .map { HistoryRow(s.date, s, it, bestSet(ws, s.date, it)) }
+    }
+}
+
+/** Absolute load for each logged set; bodyweight loads use the body log. */
+fun setPoints(ws: Workspace, date: Day, ex: ExerciseLine): List<SetPoint> {
+    val res = ex.result ?: return emptyList()
+    val spec = ex.sets
+    val values = if (res.sets.size == 1 && (spec?.count ?: 1) > 1) List(spec!!.count!!) { res.sets[0] } else res.sets
+    val complex = spec?.targets?.any { it is Target.Complex } == true
+    return values.mapIndexedNotNull { i, v ->
+        val load = loadValue(ws, date, res.loads.getOrNull(i) ?: res.loads.lastOrNull()) ?: return@mapIndexedNotNull null
+        val reps = when (v) {
+            is SetResult.Reps -> v.reps
+            is SetResult.Parts -> if (complex) 1 else v.parts.first()
+            is SetResult.MakeMiss -> if (v.made > 0) 1 else 0
+            else -> return@mapIndexedNotNull null
+        }
+        if (reps <= 0) null else SetPoint(load, reps)
+    }
+}
+
+fun bestSet(ws: Workspace, date: Day, ex: ExerciseLine): SetPoint? = setPoints(ws, date, ex).maxByOrNull { it.e1rm }
+
+private fun loadValue(ws: Workspace, date: Day, l: Load?): Double? = when (l) {
+    is Load.Fixed -> l.values.firstOrNull()
+    is Load.Bodyweight -> ws.bodyweight(date)?.let { bw -> bw * (l.percent ?: 100.0) / 100 + l.offset }
+    else -> null
+}
