@@ -1,0 +1,270 @@
+package training.app
+
+import android.app.Application
+import android.os.Environment
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import training.syntax.*
+import java.io.File
+import java.time.LocalDate
+
+/** One set as shown on screen: what was lifted and done, as text the log syntax understands. */
+data class SetEntry(val load: String, val value: String, val done: Boolean = false)
+
+data class LineState(
+    val sets: List<SetEntry>,
+    val hold: Boolean = false,
+    val note: String = "",
+    /** Parse problem in what was entered, shown on the card. */
+    val error: String? = null,
+)
+
+sealed interface Screen {
+    data object PickFolder : Screen
+    data object NeedPermission : Screen
+    data object Loading : Screen
+    data class Problem(val message: String) : Screen
+    data class Session(
+        val next: NextSession,
+        val lines: List<LineState>,
+        val sessions: List<String>,
+        val diagnostics: List<Diagnostic>,
+        val message: String? = null,
+    ) : Screen
+}
+
+class SessionViewModel(app: Application) : AndroidViewModel(app) {
+    private val prefs = Prefs(app)
+    private val _screen = MutableStateFlow<Screen>(Screen.Loading)
+    val screen: StateFlow<Screen> = _screen
+
+    private var workspace: Workspace? = null
+    private var program: Program? = null
+
+    fun start() {
+        when {
+            !Environment.isExternalStorageManager() -> _screen.value = Screen.NeedPermission
+            prefs.folder == null -> _screen.value = Screen.PickFolder
+            else -> load()
+        }
+    }
+
+    fun folderPicked(path: String) {
+        prefs.folder = path
+        start()
+    }
+
+    private fun today(): Day = LocalDate.now().let { Day(it.year, it.monthValue, it.dayOfMonth) }
+
+    /** Reads the folder, resolves the next session (or [session] if given) and restores a draft of it. */
+    fun load(session: String? = null, message: String? = null) {
+        val folder = prefs.folder ?: return run { _screen.value = Screen.PickFolder }
+        _screen.value = Screen.Loading
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = File(folder)
+                    require(File(dir, "logs").isDirectory || File(dir, "programs").isDirectory) {
+                        "No logs/ or programs/ in $folder"
+                    }
+                    Workspace.load(DataFolder(dir).readAll())
+                }
+            }
+            val ws = result.getOrElse { _screen.value = Screen.Problem(it.message ?: it.toString()); return@launch }
+            workspace = ws
+            val prog = pickProgram(ws) ?: return@launch run { _screen.value = Screen.Problem("No program in $folder/programs") }
+            program = prog
+            val resolver = Resolver(ws, prog)
+            val date = today()
+            var next = resolver.next(date)
+            if (session != null) next = resolver.next(date, next.position.copy(session = session))
+            else restoredSessionName(date)?.takeIf { it != next.position.session }?.let {
+                next = resolver.next(date, next.position.copy(session = it))
+            }
+            val lines = restoreDraft(next) ?: next.lines.map { defaultState(it) }
+            val names = prog.mesos.getOrNull(next.position.meso - 1)?.sessions?.map { it.name } ?: emptyList()
+            _screen.value = Screen.Session(next, lines, names, ws.diagnostics, message)
+        }
+    }
+
+    private fun pickProgram(ws: Workspace): Program? {
+        if (ws.programs.size <= 1) return ws.programs.firstOrNull()
+        val names = { p: Program -> p.mesos.flatMap { m -> m.sessions.map { it.name.lowercase() } }.toSet() }
+        val last = ws.sessions.lastOrNull { s -> ws.programs.any { s.name?.lowercase() in names(it) } }
+        return ws.programs.firstOrNull { last?.name?.lowercase() in names(it) } ?: ws.programs.first()
+    }
+
+    // ---- defaults -------------------------------------------------------------------------------
+
+    private fun defaultLoad(p: PrescribedLine, set: Int): String = when (val l = p.load) {
+        is ResolvedLoad.Value -> when (val src = p.source.load) {
+            is Load.Bodyweight -> "bw" + (if (src.offset > 0) "+${fmtNum(src.offset)}" else if (src.offset < 0) "-${fmtNum(-src.offset)}" else "")
+            else -> fmtNum(l.kg.getOrElse(set) { l.kg.first() })
+        }
+        else -> ""
+    }
+
+    private fun defaultValue(p: PrescribedLine, set: Int): String = when (val t = p.sets?.targetFor(set)) {
+        is Target.Reps -> t.reps.toString()
+        is Target.Myo -> t.target.toString()
+        is Target.Complex -> t.parts.joinToString("+")
+        is Target.Timed -> fmtDuration(Duration(t.seconds))
+        is Target.Distance -> "${fmtNum(t.metres)}m"
+        is Target.Stages -> t.low.toString()
+        else -> ""
+    }
+
+    private fun defaultState(p: PrescribedLine): LineState {
+        val n = p.sets?.count ?: 1
+        return LineState(List(n) { SetEntry(defaultLoad(p, it), defaultValue(p, it)) })
+    }
+
+    // ---- editing --------------------------------------------------------------------------------
+
+    private fun update(change: (Screen.Session) -> Screen.Session) {
+        val s = _screen.value as? Screen.Session ?: return
+        val updated = change(s).let { it.copy(lines = it.lines.mapIndexed { i, l -> validate(it.next.lines[i], l) }) }
+        _screen.value = updated
+        prefs.draft = renderSession(updated.next, results(updated))
+    }
+
+    private fun updateLine(line: Int, f: (LineState) -> LineState) =
+        update { s -> s.copy(lines = s.lines.mapIndexed { i, l -> if (i == line) f(l) else l }, message = null) }
+
+    fun editSet(line: Int, set: Int, load: String? = null, value: String? = null) = updateLine(line) { l ->
+        l.copy(sets = l.sets.mapIndexed { i, e -> if (i == set) e.copy(load = load ?: e.load, value = value ?: e.value) else e })
+    }
+
+    fun addSet(line: Int) = updateLine(line) { l ->
+        val last = l.sets.lastOrNull() ?: SetEntry("", "")
+        l.copy(sets = l.sets + last.copy(done = false))
+    }
+
+    fun removeSet(line: Int) = updateLine(line) { l -> if (l.sets.size > 1) l.copy(sets = l.sets.dropLast(1)) else l }
+
+    fun setHold(line: Int, hold: Boolean) = updateLine(line) { it.copy(hold = hold) }
+
+    fun setNote(line: Int, note: String) = updateLine(line) { it.copy(note = note) }
+
+    /** Marks a set done (or not). Done starts the rest timer unless the next line is in the same superset. */
+    fun toggleDone(line: Int, set: Int) {
+        val s = _screen.value as? Screen.Session ?: return
+        val nowDone = !s.lines[line].sets[set].done
+        updateLine(line) { l -> l.copy(sets = l.sets.mapIndexed { i, e -> if (i == set) e.copy(done = nowDone) else e }) }
+        if (!nowDone) return
+        val p = s.next.lines[line]
+        val nextInGroup = p.source.group != null && s.next.lines.getOrNull(line + 1)?.source?.group == p.source.group
+        val every = p.source.settings.every
+        when {
+            every != null -> startTimer(every.seconds.toLong(), "${p.name}: next set on the clock")
+            nextInGroup -> {}
+            p.rest.seconds > 0 -> startTimer(p.rest.seconds.toLong(), "Rest after ${p.name}")
+        }
+    }
+
+    fun startTimer(seconds: Long, label: String) = RestTimerService.start(getApplication(), seconds, label)
+    fun stopTimer() = RestTimerService.stop(getApplication())
+
+    // ---- results --------------------------------------------------------------------------------
+
+    /**
+     * The bracket text for a line, or null when no set is done. Sets not done are `-`, so a single
+     * done set out of several is not read as "every set" (spec: Log line).
+     */
+    private fun resultText(l: LineState): String? {
+        if (l.sets.none { it.done }) return null
+        var values = l.sets.map { if (it.done) it.value.trim().ifEmpty { "0" } else "-" }
+        while (values.size > 2 && values.last() == "-") values = values.dropLast(1)
+        val loads = l.sets.take(values.size).map { it.load.trim() }.filter { it.isNotEmpty() }
+        val parts = mutableListOf<String>()
+        if (loads.isNotEmpty()) parts += "@" + (if (loads.distinct().size == 1) loads[0] else loads.joinToString(","))
+        parts += values.joinToString(",")
+        if (l.hold) parts += "hold"
+        if (l.note.isNotBlank()) parts += "// " + l.note.trim()
+        return parts.joinToString(" ")
+    }
+
+    private fun result(l: LineState): Pair<Result?, String?> {
+        val text = resultText(l) ?: return null to null
+        val r = Reporter("app")
+        val res = parseResult(text, 1, r)
+        return res to r.diagnostics.firstOrNull()?.message
+    }
+
+    private fun validate(p: PrescribedLine, l: LineState) = l.copy(error = result(l).second)
+
+    private fun results(s: Screen.Session) = s.lines.map { result(it).first }
+
+    /** True when every planned set is done and reached its target: the moment to ask increase or hold. */
+    fun allTargetsHit(s: Screen.Session, line: Int): Boolean {
+        val p = s.next.lines[line]
+        val l = s.lines[line]
+        val planned = p.sets?.count ?: return false
+        if (l.sets.count { it.done } < planned) return false
+        val r = result(l.copy(hold = false)).first ?: return false
+        return fullHit(p.source.copy(sets = p.sets, result = r), p.sets)
+    }
+
+    fun finish() {
+        val s = _screen.value as? Screen.Session ?: return
+        val folder = prefs.folder ?: return
+        val text = renderSession(s.next, results(s))
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) { runCatching { DataFolder(File(folder)).writeLog(s.next.date, text) } }
+            saved.onSuccess {
+                prefs.draft = null
+                stopTimer()
+                load(message = "Saved logs/${it.name}")
+            }.onFailure {
+                _screen.value = s.copy(message = "Could not save: ${it.message}")
+            }
+        }
+    }
+
+    fun discardDraft() {
+        prefs.draft = null
+        load()
+    }
+
+    fun switchSession(name: String) {
+        prefs.draft = null
+        load(session = name)
+    }
+
+    // ---- draft ----------------------------------------------------------------------------------
+
+    private fun restoredSessionName(date: Day): String? =
+        prefs.draft?.let { parseLog(it, "draft").value.firstOrNull() }?.takeIf { it.date == date }?.name
+
+    /** Rebuilds the screen state from today's draft, if it is for this session. */
+    private fun restoreDraft(next: NextSession): List<LineState>? {
+        val draft = prefs.draft ?: return null
+        val s = parseLog(draft, "draft").value.firstOrNull() ?: return null
+        if (s.date != next.date || !s.name.equals(next.position.session, ignoreCase = true)) return null
+        val logged = s.exercises
+        if (logged.size != next.lines.size) return null
+        return next.lines.mapIndexed { i, p ->
+            val base = defaultState(p)
+            val r = logged[i].result ?: return@mapIndexed base
+            val values = r.sets.map { if (it == SetResult.Missed) null else renderSetResult(it) }
+            val loads = r.loads.map { l ->
+                when (l) {
+                    is Load.Fixed -> fmtNum(l.values.first())
+                    is Load.Bodyweight -> "bw" + (if (l.offset > 0) "+${fmtNum(l.offset)}" else if (l.offset < 0) "-${fmtNum(-l.offset)}" else "")
+                    else -> ""
+                }
+            }
+            val done = values.mapIndexed { j, v ->
+                val load = loads.getOrElse(j) { loads.lastOrNull() ?: "" }
+                if (v == null) base.sets.getOrElse(j) { SetEntry(load, "") } else SetEntry(load, v, done = true)
+            }
+            val rest = base.sets.drop(done.size)
+            LineState(done + rest, hold = r.hold, note = r.note ?: "")
+        }
+    }
+}

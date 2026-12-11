@@ -41,19 +41,16 @@ fun renderResult(r: Result): String {
     return "[" + parts.joinToString(" ") + "]"
 }
 
-/** The program line as written, plus resolved line settings (myo mini-set rest, jump when the load went up). */
-fun resolvedLineText(p: PrescribedLine): String {
+/**
+ * The program line as written, plus resolved line settings (myo mini-set rest, jump when the load went up).
+ * A line that was not done gets no resolved settings: only what the session used is recorded.
+ */
+fun resolvedLineText(p: PrescribedLine, done: Boolean = true): String {
     val raw = p.source.raw
     val ci = commentStart(raw)
     var body = (if (ci >= 0) raw.substring(0, ci) else raw).trim()
     val bi = body.indexOf('[')
     if (bi >= 0) body = body.substring(0, bi).trim()
-    p.miniRest?.let { rest ->
-        val myo = p.source.sets?.targets?.firstOrNull() as? Target.Myo
-        if (myo != null && myo.miniRest == null) {
-            body = body.replace(Regex("""(?i)\b(\d*x)myo(\d+)(?!\()"""), "$1myo$2(r${fmtDuration(rest)})")
-        }
-    }
     // a deload changes the set count: the log states the count that was prescribed that day
     val from = p.source.sets
     val to = p.sets
@@ -62,6 +59,13 @@ fun resolvedLineText(p: PrescribedLine): String {
             val m = Regex("""^${from.count}x(.+)$""", RegexOption.IGNORE_CASE).matchEntire(word) ?: return@joinToString word
             val values = m.groupValues[1].split(',')
             "${to.count}x" + (if (values.size > 1) values.take(to.count).joinToString(",") else values[0])
+        }
+    }
+    if (!done) return body
+    p.miniRest?.let { rest ->
+        val myo = p.source.sets?.targets?.firstOrNull() as? Target.Myo
+        if (myo != null && myo.miniRest == null) {
+            body = body.replace(Regex("""(?i)\b(\d*x)myo(\d+)(?!\()"""), "$1myo$2(r${fmtDuration(rest)})")
         }
     }
     if (p.progressed && p.jump != null && p.source.settings.jump == null) body += " j${fmtNum(p.jump)}"
@@ -87,8 +91,8 @@ fun sessionHeader(s: NextSession, extraTags: List<String> = emptyList()): String
 fun renderSession(s: NextSession, results: List<Result?>, tags: List<String> = emptyList()): String {
     val out = StringBuilder(sessionHeader(s, tags)).append('\n')
     s.lines.forEachIndexed { i, p ->
-        var line = resolvedLineText(p)
         var r = results.getOrNull(i)
+        var line = resolvedLineText(p, done = r != null)
         if (r != null && p.stepPosition != null && r.position == null) r = r.copy(position = "${resolveRuleName(p.progression)}.${p.stepPosition}")
         if (r != null) line += " " + renderResult(r)
         p.source.comment?.let { line += " // $it" }

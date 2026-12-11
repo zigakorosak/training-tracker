@@ -35,4 +35,4 @@ The parser never throws on bad input: it keeps what it can and returns diagnosti
 
 - `next:` program chaining, `e`/`cap` timing, `!` prompts (raise max, new jump).
 - The generated combined log with current state on top.
-- JS target for Obsidian; the Android app (needs the Android SDK).
+- JS target for Obsidian. The Android app is in `../app` (built from this Gradle project when an Android SDK is set up).

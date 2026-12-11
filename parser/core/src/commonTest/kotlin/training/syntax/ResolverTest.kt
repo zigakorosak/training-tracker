@@ -158,7 +158,9 @@ class ResolverTest {
         assertEquals(2.5, curl.settings.jump, text)
         val legCurl = s.exercises.single { it.name == "Leg curl" }
         assertEquals(Target.Myo(10, Duration(15.0)), legCurl.sets!!.targets.single())
-        assertNull(s.exercises.single { it.name == "Squat" }.result)
+        val squat = s.exercises.single { it.name == "Squat" }
+        assertNull(squat.result)
+        assertNull(squat.settings.jump, "a line not done gets no resolved settings")
     }
 
     @Test fun scheduledDeload() {

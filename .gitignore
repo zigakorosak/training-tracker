@@ -3,3 +3,4 @@ build/
 .kotlin/
 */build/
 local.properties
+*.hprof
