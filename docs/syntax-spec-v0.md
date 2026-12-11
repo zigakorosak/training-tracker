@@ -30,6 +30,7 @@ rest: 120s
 rotation: [A, B]
 tm: 90%
 progression: double
+round: 2.5
 deload: sets -40% pct -10%
 maxes:
   Back Squat: 140
@@ -56,7 +57,8 @@ progressions:
 | jump | increment for exercises with no other jump | none |
 | progression | default progression for `@` lines | double |
 | progressions | named progressions, `name: base args` | — |
-| deload | what a confirmed deload changes | — |
+| deload | what a deload changes: `sets -N%` (set counts, rounded, at least 1), `load -N%` (kg loads), `pct -N%` (percentage loads lose N points) | `sets -50%`: half the sets, same weights |
+| round | step that percentage and deload loads round to | 2.5 |
 | next | program file to continue with when this one ends | — |
 
 There is no config file. Preamble settings belong to their program only; settings that carry across programs are `!` lines in the logs (see Settings changes). Always enter true maxes; the training max is applied by the app. Olympic lifts usually need `tm100%`.
@@ -259,7 +261,9 @@ A session that looks the same or worse is not evidence of a stall: performance d
 - Targets are always the current program line's: the logged reps are compared with them, not with the prescription copied into the old log. A raised target (3x8 → 3x10) keeps the weight until the new target is reached, and hand-written logs that record what was done as the prescription work the same way.
 - percentage: missed reps are logged as performed; the training max changes only when edited.
 - steps/custom: missing the target keeps the cycle on the current step.
-- A confirmed deload marks the session header (`# 2026-12-14 A deload`) and applies the preamble `deload` profile at runtime; the program file is never edited.
+- Deloads are scheduled with a `d` in the meso pattern (`## Base x/x/x/d`) or taken on demand; either way the session header is marked (`# 2026-12-14 A deload meso1.4`) and the `deload` profile (default: half the sets, same weights) is applied at runtime. The program file is never edited.
+- In a deload log the line carries that day's set count (`3x5` → `2x5`), so the log means the same if the profile changes later; loads are in the brackets as always.
+- A deload never moves progression: loads stay at the last normal session (no increase, no new stage or step), and deload sessions are skipped when the next weights are worked out.
 
 ## Program structure
 
@@ -285,6 +289,7 @@ C. Row 1x20min/+2min*2/20min
 
 - The heading name ends at the first token, as on exercise lines.
 - `x4` on a meso heading = 4 micros. Without it, the meso lasts as long as its `/` waves, or runs indefinitely if it has none.
+- `x/x/x/d` on a meso heading = 4 micros, the 4th a deload; any mix of `x` (normal) and `d` (deload) works. When the last meso ends, it starts again, so a single `## Base x/x/x/d` cycles three normal micros and a deload.
 - Every other token is a default for everything below the heading: `r`, `j`, `p`, `tm`, `e`.
 - Settings without a token use `key=value`: `## Peak x2 bw=80`.
 - Layering follows the precedence in Settings changes.
@@ -433,11 +438,13 @@ Body measurements live in one file per year (`bw-2026.md`), one line per day: `M
 
 The core syntax is settled; the next step is a parser prototype tested on the real files in `logs/` and `programs/`.
 
-- **Rounding of percentage loads.** The resolver rounds to 0.5 kg; a preamble setting (e.g. `round: 2.5`) may be needed for barbell work.
+None at the moment.
 
 Settled:
 
 - Stage progressions are rep ranges (`3x2-3`), see Rep stages.
+- Deloads have a default profile and are scheduled with `x/x/x/d` meso patterns.
+- Percentage and deload loads round to 2.5 kg unless the preamble sets `round`.
 - Sessions without a program use the session name `legacy` (a header with only a date holds settings), and each line writes what was done as its prescription, e.g. `Bs @110 3x6 [@110 6]`.
 - Per-side work is not marked; a comment is enough when it matters (`2x30s // per side`).
 - Uneven weight steps (cable stacks) need no syntax: the weight is entered by hand or when the app asks for the next weight.

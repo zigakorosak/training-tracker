@@ -44,7 +44,8 @@ cli/build/install/trening/bin/trening --dir ../examples next --log
 - Syntax spec v0 settled; covers supersets, alternatives, rest-pause (myo) sets, rep stages, waves, percentages, RPE, timed work, tags and settings.
 - Parser v0 reads every construct the examples use and reports problems as `file:line` diagnostics; analysis gives weekly sets per muscle and per-exercise history with estimated 1RM.
 - Next-session resolver: rotation and meso/micro position, double progression, rep stages, steps, hold, waves, percentage loads from maxes and training max, bodyweight loads, jump lookup; a writer turns the finished session into a log with the settings that applied.
-- Not done: deloads, program chaining, the Android app (floating timer bubble, widget, background rest timer), an Obsidian plugin.
+- Deloads: a default profile (half the sets, same weights), scheduled with `x/x/x/d` meso patterns or taken on demand; they never move progression.
+- Not done: program chaining, the Android app (floating timer bubble, widget, background rest timer), an Obsidian plugin.
 
 The tools report numbers and never label a lift as stalled: performance depends on what came earlier in the session, and a technique reset can look like a step back while working the muscle better. That call is the lifter's.
 

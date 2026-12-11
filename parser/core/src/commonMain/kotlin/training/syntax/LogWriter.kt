@@ -53,14 +53,24 @@ fun resolvedLineText(p: PrescribedLine): String {
             body = body.replace(Regex("""(?i)\b(\d*x)myo(\d+)(?!\()"""), "$1myo$2(r${fmtDuration(rest)})")
         }
     }
+    // a deload changes the set count: the log states the count that was prescribed that day
+    val from = p.source.sets
+    val to = p.sets
+    if (from != null && to != null && from.wave == null && from.count != null && to.count != null && from.count != to.count) {
+        body = body.split(' ').joinToString(" ") { word ->
+            val m = Regex("""^${from.count}x(.+)$""", RegexOption.IGNORE_CASE).matchEntire(word) ?: return@joinToString word
+            val values = m.groupValues[1].split(',')
+            "${to.count}x" + (if (values.size > 1) values.take(to.count).joinToString(",") else values[0])
+        }
+    }
     if (p.progressed && p.jump != null && p.source.settings.jump == null) body += " j${fmtNum(p.jump)}"
     return body
 }
 
 /** Header with the session-wide settings that applied. */
-fun sessionHeader(s: NextSession, extraTags: List<String> = emptyList(), deload: Boolean = false): String {
+fun sessionHeader(s: NextSession, extraTags: List<String> = emptyList()): String {
     val parts = mutableListOf("#", s.date.toString(), s.position.session)
-    if (deload) parts += "deload"
+    if (s.deload) parts += "deload"
     if (s.recordsPosition) parts += "meso${s.position.meso}.${s.position.micro}"
     parts += "r${fmtDuration(s.rest)}"
     parts += "p${s.progression}"

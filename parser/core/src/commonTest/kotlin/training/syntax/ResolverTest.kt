@@ -160,4 +160,51 @@ class ResolverTest {
         assertEquals(Target.Myo(10, Duration(15.0)), legCurl.sets!!.targets.single())
         assertNull(s.exercises.single { it.name == "Squat" }.result)
     }
+
+    @Test fun scheduledDeload() {
+        val p = """
+            ---
+            rotation: [A]
+            jump: 2.5
+            ---
+            ## Base x/x/d
+            ### A
+            A. Squat @ 4x5
+            B. Curl @ 3x10,10,8
+        """.trimIndent()
+        fun at(logs: String, deload: Boolean? = null): NextSession {
+            val w = Workspace.load(mapOf("programs/p.md" to p, "logs/l.md" to logs))
+            assertEquals(emptyList(), w.diagnostics)
+            assertEquals(setOf(3), w.programs.single().mesos.single().deloads)
+            return Resolver(w, w.programs.single()).next(Day(2026, 2, 1), deload = deload)
+        }
+        val d = at("# 2026-01-05 A meso1.2\nA. Squat @ 4x5 [@100 5]\nB. Curl @ 3x10,10,8 [@15 10,10,8]")
+        assertEquals(Position(1, 3, "A"), d.position)
+        assertTrue(d.deload)
+        val squat = d.lines[0]
+        assertEquals(2, squat.sets!!.count)
+        assertEquals(100.0, (squat.load as ResolvedLoad.Value).kg.single(), "no progression in a deload")
+        assertEquals(listOf<Target>(Target.Reps(10), Target.Reps(10)), d.lines[1].sets!!.targets)
+        val text = renderSession(d, d.lines.map { null })
+        assertTrue(text.startsWith("# 2026-02-01 A deload meso1.3"), text)
+        assertTrue("A. Squat @ 2x5\n" in text, text)
+        assertTrue("B. Curl @ 2x10,10\n" in text, text)
+        // the deload session is skipped for progression; the pattern repeats after it
+        val after = at("# 2026-01-05 A meso1.2\nA. Squat @ 4x5 [@100 5]\n# 2026-01-08 A deload meso1.3\nA. Squat @ 4x5 [@80 5]")
+        assertEquals(Position(1, 1, "A"), after.position)
+        assertFalse(after.deload)
+        assertEquals(102.5, (after.lines[0].load as ResolvedLoad.Value).kg.single())
+        assertFalse(at("# 2026-01-05 A meso1.2", deload = false).deload)
+    }
+
+    @Test fun deloadProfileAndRounding() {
+        assertEquals(DeloadProfile(-40.0, -10.0, -10.0), DeloadProfile.parse("sets -40% load -10% pct -10%"))
+        assertEquals(DeloadProfile(), DeloadProfile.parse(null))
+        assertEquals(2, DeloadProfile().sets(3))
+        assertEquals(1, DeloadProfile().sets(1))
+        val p = "---\nrotation: [A]\nmaxes:\n  Snatch: 93\n---\n## B\n### A\nA. Snatch @71% 3x2"
+        val w = Workspace.load(mapOf("programs/p.md" to p, "logs/l.md" to "# 2026-01-01"))
+        val kg = (Resolver(w, w.programs.single()).next(Day(2026, 2, 1)).lines.single().load as ResolvedLoad.Value).kg.single()
+        assertEquals(60.0, kg, "93 x 90% x 71% = 59.4 -> 60 at 2.5 kg")
+    }
 }

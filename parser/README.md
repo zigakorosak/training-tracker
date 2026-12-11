@@ -33,6 +33,6 @@ The parser never throws on bad input: it keeps what it can and returns diagnosti
 
 ## Not done yet
 
-- Deloads (`deload` profile), `next:` program chaining, `e`/`cap` timing, `!` prompts (raise max, new jump).
+- `next:` program chaining, `e`/`cap` timing, `!` prompts (raise max, new jump).
 - The generated combined log with current state on top.
 - JS target for Obsidian; the Android app (needs the Android SDK).

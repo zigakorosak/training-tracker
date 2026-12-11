@@ -113,7 +113,7 @@ fun parseProgram(text: String, file: String): Parsed<Program> {
             start = end + 2
         }
     }
-    data class MesoB(val line: Int, val name: String, val micros: Int?, val settings: Settings, val sessions: MutableList<ProgramSession>)
+    data class MesoB(val line: Int, val name: String, val micros: Int?, val settings: Settings, val sessions: MutableList<ProgramSession>, val deloads: Set<Int> = emptySet())
     val mesos = mutableListOf<MesoB>()
     var session: Triple<Int, String, Settings>? = null
     val entries = mutableListOf<Entry>()
@@ -138,9 +138,9 @@ fun parseProgram(text: String, file: String): Parsed<Program> {
                 val (name, tokenWords) = splitName(words, Place.HEADING)
                 val run = readTokens(tokenWords, Place.HEADING, n, r)
                 if (name.isEmpty()) r.error(n, "heading without a name")
-                if (level == 2) mesos += MesoB(n, name, run.micros, run.settings, mutableListOf())
+                if (level == 2) mesos += MesoB(n, name, run.micros, run.settings, mutableListOf(), run.deloads)
                 else {
-                    if (run.micros != null) r.error(n, "x on a session heading; micros belong on ## headings")
+                    if (run.micros != null) r.error(n, "x or a micro pattern on a session heading; they belong on ## headings")
                     session = Triple(n, name, run.settings)
                 }
             }
@@ -150,7 +150,7 @@ fun parseProgram(text: String, file: String): Parsed<Program> {
         }
     }
     closeSession()
-    val program = Program(file, preamble, mesos.map { Meso(it.line, it.name, it.micros, it.settings, it.sessions.toList()) })
+    val program = Program(file, preamble, mesos.map { Meso(it.line, it.name, it.micros, it.settings, it.sessions.toList(), it.deloads) })
     return Parsed(program, r.diagnostics.toList())
 }
 

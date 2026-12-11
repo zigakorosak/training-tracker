@@ -15,6 +15,8 @@ private val setStart = Regex("""^(\d+|\?)x.""")
 private val inheritedSetStart = Regex("""^x\d""")
 private val modifierStart = Regex("""^(r|t|tm|j|e|cap)\d""")
 private val longForms = setOf("rest", "tempo", "jump", "every")
+/** `x/x/x/d`: one letter per micro, `d` = deload. */
+internal val microPattern = Regex("""^[xd](/[xd])+$""")
 
 fun parseDuration(s: String): Duration? {
     val m = Regex("""^($NUM)(s|sec|min|h)?$""").matchEntire(s.lowercase()) ?: return null
@@ -47,6 +49,7 @@ internal fun isTokenStart(word: String, next: String?, place: Place): Boolean {
     if (place == Place.HEADING || place == Place.SESSION) {
         if ('=' in w) return true
     }
+    if (place == Place.HEADING && microPattern.matches(w)) return true
     return false
 }
 
@@ -57,6 +60,7 @@ internal class TokenRun {
     var settings = Settings()
     val tags = mutableListOf<String>()
     var micros: Int? = null
+    var deloads: Set<Int> = emptySet()
     var deload = false
     var meso: Pair<Int, Int>? = null
 }
@@ -88,6 +92,11 @@ internal fun readTokens(words: List<String>, place: Place, line: Int, r: Reporte
                 run.load = parseLoad(word.substring(1), line, r)
             }
             place == Place.HEADING && Regex("""^x\d+$""").matches(w) -> run.micros = w.substring(1).toInt()
+            place == Place.HEADING && microPattern.matches(w) -> {
+                val marks = w.split('/')
+                run.micros = marks.size
+                run.deloads = marks.withIndex().filter { it.value == "d" }.map { it.index + 1 }.toSet()
+            }
             setStart.containsMatchIn(w) || inheritedSetStart.containsMatchIn(w) -> {
                 if (place == Place.HEADING || place == Place.SESSION) { r.error(line, "sets not allowed here: $word"); continue }
                 once("sets", run.sets != null)

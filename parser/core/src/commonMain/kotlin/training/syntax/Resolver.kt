@@ -1,5 +1,6 @@
 package training.syntax
 
+import kotlin.math.floor
 import kotlin.math.round
 
 // Works out the next session of a program from the program file and the logs
@@ -48,13 +49,41 @@ data class NextSession(
     val bodyweight: Double?,
     /** True when [bodyweight] came from the preamble, not the body log; the log header then records `bw=`. */
     val bodyweightFromPreamble: Boolean,
-    /** True when the program has waves or several mesos, so the header records `mesoM.N`. */
+    /** True when the program has waves, micro patterns or several mesos, so the header records `mesoM.N`. */
     val recordsPosition: Boolean,
+    /** A deload session: scheduled by a `d` in the meso pattern, or asked for. */
+    val deload: Boolean,
+    val deloadProfile: DeloadProfile,
     val lines: List<PrescribedLine>,
     val notes: List<String>,
 )
 
+/**
+ * What a deload changes (preamble `deload: sets -50% load -10% pct -10%`):
+ * set counts and kg loads scale by a percentage, percentage loads lose points.
+ * Default: half the sets, same weights.
+ */
+data class DeloadProfile(val setsPercent: Double = -50.0, val loadPercent: Double = 0.0, val pctPoints: Double = 0.0) {
+    fun sets(n: Int) = maxOf(1, floor(n * (1 + setsPercent / 100) + 0.5).toInt())
+
+    override fun toString() = buildList {
+        if (setsPercent != 0.0) add("sets ${fmtNum(setsPercent)}%")
+        if (loadPercent != 0.0) add("load ${fmtNum(loadPercent)}%")
+        if (pctPoints != 0.0) add("pct ${fmtNum(pctPoints)}%")
+    }.joinToString(" ").ifEmpty { "no change" }
+
+    companion object {
+        fun parse(s: String?): DeloadProfile {
+            if (s.isNullOrBlank()) return DeloadProfile()
+            val w = s.lowercase().split(Regex("""\s+"""))
+            fun value(key: String) = w.indexOf(key).takeIf { it >= 0 }?.let { w.getOrNull(it + 1) }?.removeSuffix("%")?.toDoubleOrNull() ?: 0.0
+            return DeloadProfile(value("sets"), value("load"), value("pct"))
+        }
+    }
+}
+
 private const val FALLBACK_REST = 120.0
+private const val FALLBACK_ROUND = 2.5
 private const val FALLBACK_TM = 90.0
 private const val FALLBACK_MYO_REST = 15.0
 
@@ -163,7 +192,11 @@ class Resolver(val ws: Workspace, val program: Program) {
         .maxOfOrNull { ex -> maxOf((ex.load as? Load.Wave)?.steps?.size ?: 0, ex.sets?.wave?.size ?: 0) }?.takeIf { it > 0 }
 
     private val hasWaves = program.mesos.any { m -> m.sessions.any { s -> s.exercises.any { it.load is Load.Wave || it.sets?.wave != null } } }
-    val recordsPosition = program.mesos.size > 1 || hasWaves
+    val recordsPosition = program.mesos.size > 1 || hasWaves || program.mesos.any { it.deloads.isNotEmpty() }
+    val deloadProfile = DeloadProfile.parse(preString("deload"))
+    /** Step that % and deload loads round to: preamble `round`, default 2.5. */
+    val rounding = preString("round")?.toDoubleOrNull()?.takeIf { it > 0 } ?: FALLBACK_ROUND
+    private fun roundLoad(v: Double) = round(v / rounding) * rounding
 
     /**
      * The next position. The last logged session whose name is in the rotation decides it;
@@ -202,7 +235,8 @@ class Resolver(val ws: Workspace, val program: Program) {
         return Position(meso, micro, rot2[next.coerceAtMost(rot2.size - 1)]) to notes
     }
 
-    fun next(date: Day, position: Position? = null): NextSession {
+    /** [deload] forces (true) or suppresses (false) a deload; null follows the meso pattern. */
+    fun next(date: Day, position: Position? = null, deload: Boolean? = null): NextSession {
         val (pos, posNotes) = position?.let { it to emptyList() } ?: nextPosition(date)
         val notes = posNotes.toMutableList()
         val meso = program.mesos[pos.meso - 1]
@@ -215,24 +249,28 @@ class Resolver(val ws: Workspace, val program: Program) {
         val bw = bwLog ?: bwPre
         if (session == null) {
             notes += "session ${pos.session} not found in meso ${meso.name}"
-            return NextSession(program, pos, date, baseRest, baseProg, bw, bwLog == null && bwPre != null, recordsPosition, emptyList(), notes)
+            return NextSession(program, pos, date, baseRest, baseProg, bw, bwLog == null && bwPre != null, recordsPosition, false, deloadProfile, emptyList(), notes)
         }
         val sessionRest = session.settings.rest ?: baseRest
         val sessionProg = session.settings.progression ?: baseProg
-        val ctx = Ctx(date, pos, meso, session, logged, bw, sessionRest, sessionProg)
+        val isDeload = deload ?: (pos.micro in meso.deloads)
+        if (isDeload) notes += "deload: $deloadProfile"
+        val ctx = Ctx(date, pos, meso, session, logged, bw, sessionRest, sessionProg, isDeload)
         val lines = session.exercises.map { resolveLine(it, ctx) }
-        return NextSession(program, pos, date, sessionRest, sessionProg, bw, bwLog == null && bwPre != null && lines.any { it.source.load is Load.Bodyweight }, recordsPosition, lines, notes)
+        return NextSession(program, pos, date, sessionRest, sessionProg, bw, bwLog == null && bwPre != null && lines.any { it.source.load is Load.Bodyweight }, recordsPosition, isDeload, deloadProfile, lines, notes)
     }
 
     private class Ctx(
         val date: Day, val pos: Position, val meso: Meso, val session: ProgramSession,
         val logged: LoggedSettings, val bw: Double?, val rest: Duration, val progression: String,
+        val deload: Boolean,
     )
 
     private fun resolveLine(ex: ExerciseLine, c: Ctx): PrescribedLine {
         val notes = mutableListOf<String>()
         val k = ws.key(ex.name)
-        val rows = history(ws, ex.name).filter { it.date <= c.date }
+        // deload sessions never feed progression
+        val rows = history(ws, ex.name).filter { it.date <= c.date && !it.session.deload }
         val last = rows.lastOrNull()
         val rest = ex.settings.rest ?: c.rest
         val progName = ex.settings.progression ?: c.progression
@@ -247,14 +285,14 @@ class Resolver(val ws: Workspace, val program: Program) {
         var stage: Int? = null
         var progressed = false
         var stepPos: Int? = null
-        val load: ResolvedLoad? = when (val l = loadForMicro(ex.load, c.pos.micro)) {
+        var load: ResolvedLoad? = when (val l = loadForMicro(ex.load, c.pos.micro)) {
             null -> null
             is Load.Fixed -> ResolvedLoad.Value(l.values, "fixed")
             is Load.Rpe -> ResolvedLoad.Choose("pick the weight for RPE ${fmtNum(l.rpe)}")
             is Load.Bodyweight -> c.bw?.let { bw ->
                 ResolvedLoad.Value(listOf(bw * (l.percent ?: 100.0) / 100 + l.offset), "bodyweight ${fmtNum(bw)}")
             } ?: ResolvedLoad.Choose("no bodyweight logged yet")
-            is Load.Percent -> percentLoad(l, ex, c, notes)
+            is Load.Percent -> percentLoad(if (c.deload) l.copy(percent = l.percent + deloadProfile.pctPoints) else l, ex, c, notes)
             is Load.Wave -> ResolvedLoad.Choose("bad wave")
             Load.Working -> {
                 val stages = sets?.targets?.firstOrNull() as? Target.Stages
@@ -294,6 +332,22 @@ class Resolver(val ws: Workspace, val program: Program) {
             }
         }
         if (stage != null && sets != null) sets = sets.copy(targets = listOf(Target.Reps(stage!!)))
+        if (c.deload) {
+            val d = deloadProfile
+            sets = sets?.let { s -> s.count?.let { n -> val m = d.sets(n); s.copy(count = m, targets = if (s.targets.size > 1) s.targets.take(m) else s.targets) } ?: s }
+            if (progressed && last != null) {
+                // no progression in a deload: back to the last weight (and the stage it was at)
+                val lastKg = topLoad(last)!!
+                load = ResolvedLoad.Value(listOf(lastKg), "last weight")
+                progressed = false
+                stepPos = null
+                (ex.sets?.targets?.firstOrNull() as? Target.Stages)?.let { st -> stage = st.high; sets = sets?.copy(targets = listOf(Target.Reps(st.high))) }
+            }
+            if (load is ResolvedLoad.Value && d.loadPercent != 0.0 && ex.load !is Load.Percent && ex.load !is Load.Bodyweight) {
+                val v = load as ResolvedLoad.Value
+                load = ResolvedLoad.Value(v.kg.map { roundLoad(it * (1 + d.loadPercent / 100)) }, "${v.how}, deload ${fmtNum(d.loadPercent)}%")
+            }
+        }
         val alts = ex.alternatives.map { resolveLine(it.copy(alternatives = emptyList()), c) }
         return PrescribedLine(ex, ex.name, sets, stage, load, rest, miniRest, jump, progName, stepPos, progressed, last, alts, notes)
     }
@@ -436,7 +490,5 @@ fun fullHit(ex: ExerciseLine, target: SetSpec? = ex.sets): Boolean {
 /** Heaviest logged load on a line, or null. Bodyweight loads keep their offset only. */
 internal fun topLoad(row: HistoryRow): Double? =
     row.line.result?.loads?.mapNotNull { (it as? Load.Fixed)?.values?.maxOrNull() }?.maxOrNull()
-
-internal fun roundLoad(v: Double) = round(v * 2) / 2
 
 fun fmtNum(v: Double) = if (v == v.toLong().toDouble()) v.toLong().toString() else ((round(v * 100) / 100).toString())

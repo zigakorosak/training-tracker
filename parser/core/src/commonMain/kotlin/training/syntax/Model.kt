@@ -175,7 +175,15 @@ data class ProgramSession(val line: Int, val name: String, val settings: Setting
     val exercises get() = entries.filterIsInstance<Entry.Exercise>().map { it.ex }
 }
 
-data class Meso(val line: Int, val name: String, val micros: Int?, val settings: Settings, val sessions: List<ProgramSession>)
+/** [deloads] are the micros (1-based) marked `d` in a `x/x/x/d` heading pattern. */
+data class Meso(
+    val line: Int,
+    val name: String,
+    val micros: Int?,
+    val settings: Settings,
+    val sessions: List<ProgramSession>,
+    val deloads: Set<Int> = emptySet(),
+)
 
 data class Program(val file: String, val preamble: Map<String, Any>, val mesos: List<Meso>) {
     val name get() = preamble["program"] as? String ?: file.substringAfterLast('/').removeSuffix(".md")

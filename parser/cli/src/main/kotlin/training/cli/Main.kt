@@ -16,6 +16,8 @@ commands:
   next [options]        the next session of a program: loads, sets, stages, rest
       --program NAME    program name or file (default: the only one, or the one last logged)
       --date YYYY-MM-DD date of the session (default: today)
+      --deload          make it a deload (default: as the meso pattern says)
+      --no-deload       skip a scheduled deload
       --log             also print a log block to fill in
 """
 
@@ -64,9 +66,10 @@ private fun printNext(ws: Workspace, args: List<String>) {
     val program = pickProgram(ws, opt(args, "--program")) ?: run { System.err.println("no program found"); exitProcess(2) }
     val date = opt(args, "--date")?.let { Day.parse(it) ?: run { System.err.println("bad date"); exitProcess(2) } }
         ?: java.time.LocalDate.now().let { Day(it.year, it.monthValue, it.dayOfMonth) }
-    val next = Resolver(ws, program).next(date)
+    val deload = if ("--deload" in args) true else if ("--no-deload" in args) false else null
+    val next = Resolver(ws, program).next(date, deload = deload)
     val pos = next.position
-    println("${program.name}: ${pos.session} (meso ${pos.meso}, micro ${pos.micro}) on $date")
+    println("${program.name}: ${pos.session} (meso ${pos.meso}, micro ${pos.micro}) on $date" + if (next.deload) " — DELOAD" else "")
     next.notes.forEach { println("  note: $it") }
     println()
     for (p in next.lines) {

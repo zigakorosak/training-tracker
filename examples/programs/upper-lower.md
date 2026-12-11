@@ -6,13 +6,15 @@ rest: 120s
 rotation: [Lower A, Upper A, Lower B, Upper B]
 progression: double
 jump: 2.5
+round: 2.5
 deload: sets -40%
 ---
 
 // A made-up 4-day upper/lower split that shows most of the syntax.
 // Double progression: when every set reaches the target, add one jump next time.
+// x/x/x/d: three normal passes through the rotation, then a deload (40% fewer sets, same weights), then again.
 
-## Base
+## Base x/x/x/d
 
 ### Lower A
 A. Back squat @ 3x5-8 r3min #quads #glutes // rep stages: 3x5 → 3x6 … 3x8, then +1 jump and back to 3x5
