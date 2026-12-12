@@ -17,7 +17,7 @@ training/
   generated/     combined log with current state on top; rebuilt, parser ignores
 ```
 
-A folder named `ignore` anywhere inside (`logs/ignore/`, `programs/ignore/old/`) is never read: a place for old programs, drafts and logs kept out of history. A single program can also be switched off with `ignore: true` in its preamble.
+A folder named `ignore` anywhere inside (`logs/ignore/`, `programs/ignore/old/`) is never read: a place for old programs, drafts and logs kept out of history. A single program or log file can also be switched off with `ignore: true` in its preamble.
 
 ### Writing style
 
@@ -437,7 +437,7 @@ Lateral raise @8 #side-delts
 - Put it in `logs/` under any name (`logs/2026-01-04-start.md`). The date only orders it: date it before the first session it should feed.
 - Working weights come from kg loads; a bodyweight line (`Pull-up @bw+10`) is kept in history but does not set a weight for `Pull-up @`.
 - Add `#tags` if the exercise is not in any program yet; they stay with the exercise (see Tags) without adding volume.
-- `ignore: true` in a log preamble skips the whole file, as for programs.
+- Not the same as `ignore: true`: an ignored file is never read at all (no weights, no history), while a not-counted one still sets the starting point.
 - `nocount` goes on exercise lines in programs too, for lines that should never count as training, such as warm-ups (`Warm-up squat @60 2x5 nocount`); the app copies it into the log. It is not allowed on program `##`/`###` headings.
 
 ## Settings changes
