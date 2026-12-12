@@ -165,6 +165,22 @@ class ResolverTest {
         assertEquals(80.0, third.lines.single().load.kg())
     }
 
+    @Test fun maxRepsLineRoundTrips() {
+        val prog = "---\nrotation: [A]\n---\n### A\nA. Pull-up @bw 3x?\n\nB. Bench @60 3x5,5,?\n"
+        val w = Workspace.load(mapOf("programs/p.md" to prog, "body/bw-2026.md" to "0101 80"))
+        val n = Resolver(w, w.programs.single()).next(Day(2026, 2, 1))
+        val results = n.lines.map { p ->
+            templateResult(p)!!.copy(sets = if (p.name == "Pull-up") listOf(12, 10, 9).map { SetResult.Reps(it) } else listOf(5, 5, 11).map { SetResult.Reps(it) })
+        }
+        val text = renderSession(n, results)
+        val back = parseLog(text, "out.md")
+        assertEquals(emptyList(), back.diagnostics, text)
+        val lines = back.value.single().exercises
+        assertEquals(listOf<Target>(Target.Max), lines[0].sets!!.targets, text)
+        assertEquals(listOf(12, 10, 9), lines[0].result!!.sets.map { (it as SetResult.Reps).reps }, text)
+        assertTrue(fullHit(lines[1]), text)
+    }
+
     @Test fun writtenLogParsesBackWithResolvedSettings() {
         val n = next("# 2026-01-07 A\nB. Curl @ 2x10 [@15 10,10]\n# 2026-01-09 B")
         val results = n.lines.map { p ->

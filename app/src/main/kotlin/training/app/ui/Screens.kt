@@ -36,6 +36,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -226,9 +231,8 @@ private fun resultText(r: Result): String {
 }
 
 /** "100 kg", "60 / 65 kg", "Bodyweight + 10 kg", "Pick a weight", or null without a load. */
-private fun weightText(p: PrescribedLine): String? = when (val load = p.load) {
-    is ResolvedLoad.Value -> if (p.source.load is Load.Bodyweight) loadText(p.source.load!!)
-        else load.kg.distinct().joinToString(" / ") { fmtNum(it) } + " kg"
+private fun weightText(p: PrescribedLine): String? = if (p.source.load is Load.Bodyweight) loadText(p.source.load!!) else when (val load = p.load) {
+    is ResolvedLoad.Value -> load.kg.distinct().joinToString(" / ") { fmtNum(it) } + " kg"
     is ResolvedLoad.Choose -> "Pick a weight"
     null -> null
 }
@@ -245,6 +249,7 @@ private fun targetText(p: PrescribedLine): String {
             is Target.Distance -> "${fmtNum(t.metres)} m"
             is Target.RpeTarget -> "RPE ${fmtNum(t.rpe)}"
             is Target.Myo -> "myo ${t.target}"
+            is Target.Max -> "max reps"
         }
     }.distinct()
     return "${s.count ?: "?"} × " + targets.joinToString(", ")
@@ -549,6 +554,8 @@ private fun BottomBar(vm: SessionViewModel, onFinish: () -> Unit) {
  * (mobility, cardio) are logged as written.
  */
 private fun asksResult(p: PrescribedLine): Boolean {
+    // max-rep sets have no number to pre-fill: always ask
+    if (p.sets?.targets?.any { it is Target.Max } == true) return true
     if (p.source.load == null) return false
     return when (p.sets?.targets?.firstOrNull()) {
         is Target.Reps, is Target.Stages, is Target.Myo, is Target.RpeTarget, is Target.Complex -> true
@@ -584,7 +591,9 @@ private fun ResultSheet(vm: SessionViewModel, s: Screen.Session, st: Step, onClo
     var kg by remember(st) { mutableStateOf(plannedKg ?: lastKg ?: 20.0) }
     var loadText by remember(st) { mutableStateOf(e.load) }
     val wheelLoad = withLoad && (plannedKg != null || noPlan)
-    var reps by remember(st) { mutableStateOf(e.value.toIntOrNull() ?: lo ?: 5) }
+    // max-rep sets start from the last result's best set
+    val lastReps = p.last?.line?.result?.sets?.maxOfOrNull { (it as? SetResult.Reps)?.reps ?: 0 }?.takeIf { it > 0 }
+    var reps by remember(st) { mutableStateOf(e.value.toIntOrNull() ?: lo ?: lastReps ?: 10) }
     var value by remember(st) { mutableStateOf(e.value) }
 
     val load = if (!withLoad) "" else if (wheelLoad) fmtNum(kg) else loadText.trim()
@@ -702,7 +711,16 @@ private fun NumberWheel(value: Double, onChange: (Double) -> Unit, step: Double,
                 state = state,
                 flingBehavior = rememberSnapFlingBehavior(state),
                 contentPadding = PaddingValues(horizontal = side),
-                modifier = Modifier.fillMaxSize(),
+                // numbers fade out toward the ends instead of being cut off
+                modifier = Modifier.fillMaxSize()
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            Brush.horizontalGradient(0f to Color.Transparent, 0.3f to Color.Black, 0.7f to Color.Black, 1f to Color.Transparent),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    },
             ) {
                 items(items.size) { i ->
                     val v = items[i]

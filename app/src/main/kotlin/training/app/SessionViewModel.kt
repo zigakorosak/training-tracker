@@ -233,17 +233,19 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- defaults -------------------------------------------------------------------------------
 
-    private fun defaultLoad(p: PrescribedLine, set: Int): String = when (val l = p.load) {
-        is ResolvedLoad.Value -> when (val src = p.source.load) {
-            is Load.Bodyweight -> "bw" + (if (src.offset > 0) "+${fmtNum(src.offset)}" else if (src.offset < 0) "-${fmtNum(-src.offset)}" else "")
-            else -> fmtNum(l.kg.getOrElse(set) { l.kg.first() })
+    private fun defaultLoad(p: PrescribedLine, set: Int): String {
+        // bodyweight lines log "bw+10" whether or not a bodyweight is known
+        (p.source.load as? Load.Bodyweight)?.let { src ->
+            return "bw" + (if (src.offset > 0) "+${fmtNum(src.offset)}" else if (src.offset < 0) "-${fmtNum(-src.offset)}" else "")
         }
-        else -> ""
+        val l = p.load as? ResolvedLoad.Value ?: return ""
+        return fmtNum(l.kg.getOrElse(set) { l.kg.first() })
     }
 
     private fun defaultValue(p: PrescribedLine, set: Int): String = when (val t = p.sets?.targetFor(set)) {
         is Target.Reps -> t.reps.toString()
         is Target.Myo -> t.target.toString()
+        is Target.Max -> "" // as many as possible: filled in when it's done
         is Target.Complex -> t.parts.joinToString("+")
         is Target.Timed -> fmtDuration(Duration(t.seconds))
         is Target.Distance -> fmtNum(t.metres) // shown with an "m" label; the log gets "20m"

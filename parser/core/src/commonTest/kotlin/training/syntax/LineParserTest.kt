@@ -151,4 +151,23 @@ class TagsTest {
         assertEquals(mapOf("back" to 3, "biceps" to 3), w.sets)
         assertEquals(mapOf("Curl" to 2), w.untagged)
     }
+
+    @Test fun maxReps() {
+        val r = Reporter("t")
+        val all = parseSets("3x?", 1, r)!!
+        assertEquals(3, all.count)
+        assertEquals(listOf<Target>(Target.Max), all.targets)
+        assertEquals(listOf(Target.Reps(5), Target.Reps(5), Target.Max), parseSets("3x5,5,?", 1, r)!!.targets)
+        assertTrue(r.diagnostics.isEmpty())
+        val open = parseSets("?x5", 1, r)!!
+        assertTrue(open.open, "?x stays an open number of sets")
+        assertEquals(listOf<Target>(Target.Reps(5)), open.targets)
+    }
+
+    @Test fun maxRepsProgression() {
+        fun hit(line: String) = fullHit(parseExerciseLine(line, 1, Reporter("t"))!!)
+        assertTrue(hit("A. Squat @100 3x5,5,? [@100 5,5,9]"), "a done ? set counts")
+        assertFalse(hit("A. Squat @100 3x5,5,? [@100 5,4,9]"))
+        assertFalse(hit("A. Pull-up @bw 3x? [@bw 12,10,9]"), "only ? sets: no automatic step up")
+    }
 }

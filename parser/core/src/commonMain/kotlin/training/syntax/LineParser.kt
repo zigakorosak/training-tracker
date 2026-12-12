@@ -12,7 +12,7 @@ class Reporter(val file: String) {
 
 internal val NUM = """\d+(?:\.\d+)?"""
 private val setStart = Regex("""^(\d+|\?)x.""")
-private val inheritedSetStart = Regex("""^x\d""")
+private val inheritedSetStart = Regex("""^x(\d|\?$)""")
 private val modifierStart = Regex("""^(r|t|tm|j|e|cap)\d""")
 private val longForms = setOf("rest", "tempo", "jump", "every")
 /** `x/x/x/d`: one letter per micro, `d` = deload. */
@@ -198,6 +198,7 @@ private val reMyo = Regex("""^myo(\d+)?(?:\((.*)\))?$""")
 
 fun parseTarget(v: String, line: Int, r: Reporter): Target? {
     val s = v.lowercase()
+    if (s == "?") return Target.Max
     reTarget.matchEntire(s)?.let { return Target.Reps(s.toInt()) }
     reCap.matchEntire(s)?.let { return Target.Reps(it.groupValues[1].toInt(), it.groupValues[2].toDouble()) }
     reRange.matchEntire(s)?.let {

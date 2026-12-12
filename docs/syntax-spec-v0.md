@@ -129,7 +129,7 @@ A. Back Squat (Leg Press | Split Squat 3x8 | Hack Squat @60) @100 3x5
 
 ### Timed groups
 
-EMOM, intervals and AMRAP are ordinary groups with timing tokens; there are no block headers.
+EMOM, intervals and "as many rounds as possible" blocks are ordinary groups with timing tokens; there are no block headers.
 
 ```
 C. Power Clean @70% 6x2 e1min
@@ -146,10 +146,10 @@ E. Bike 8x20s r10s
 | --- | --- |
 | `e1min`, `every 1min`, `e90s` | each set starts on the clock at this interval; inherited, so exercises alternate slots |
 | `all` | with `e`: the whole round shares one slot |
-| `?x` | open number of sets or rounds |
+| `?x` | open number of sets or rounds (as many rounds as possible) |
 | `cap10min` | ends the group after this time |
 
-C is an alternating 12-minute EMOM, D a 10-minute AMRAP, E a Tabata. An AMRAP result is logged as rounds + reps on the first line, e.g. `[6+12]`.
+C is an alternating 12-minute EMOM, D as many rounds as possible in 10 minutes, E a Tabata. The result of an open group is logged as rounds + reps on the first line, e.g. `[6+12]`.
 
 ## Load
 
@@ -184,11 +184,15 @@ Sets are always written `Nx` followed by one value or exactly N comma-separated 
 | `5x1+2` | complex, e.g. Snatch + OHS (1 + 2 = 3 reps per set) |
 | `3x30s`, `1x20min`, `6x500m` | time or distance; unit required; `min` = minutes, `m` = metres |
 | `x8` | inherited set count (within a group), 8 reps |
-| `?x5` | open number of sets or rounds (AMRAP) |
+| `?x5` | open number of sets or rounds of 5 (as many rounds as possible) |
+| `3x?` | 3 sets of as many reps as possible |
+| `3x5,5,?` | 5, 5, then as many reps as possible |
 | `3xrpe8` | reps until RPE 8 |
 | `3x5rpe9` | up to 5 reps, stop at RPE 9 |
 | `3x5rpe9,5rpe9,3` | RPE cap per set; applies only where written |
 | `2xmyo10` | rest-pause sets, activation target 10 (see Rest-pause sets) |
+
+`?` as a set value means as many reps as possible: the log records what was done (`[@bw 12,10,9]`). It never blocks progression and never triggers it on its own: in `3x5,5,?` the line steps up when the 5s are hit and the `?` set is done; a line of only `?` sets (`3x?`) keeps its weight until changed by hand. Not to be confused with `?x`, an open number of sets.
 
 ### Rest-pause sets
 

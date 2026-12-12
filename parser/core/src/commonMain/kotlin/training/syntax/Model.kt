@@ -53,6 +53,9 @@ sealed interface Target {
 
     /** `myo10`, `myo10(r20s)`: rest-pause set with activation target. */
     data class Myo(val target: Int, val miniRest: Duration?) : Target
+
+    /** `?`: as many reps as possible (`3x?`, or one set of `3x5,5,?`). */
+    data object Max : Target
 }
 
 /**
@@ -73,7 +76,7 @@ data class SetSpec(
 sealed interface SetResult {
     data class Reps(val reps: Int) : SetResult
 
-    /** `10+5+3+1` (rest-pause), `2+1` (complex) or `6+12` (AMRAP rounds + reps); the line's SetSpec says which. */
+    /** `10+5+3+1` (rest-pause), `2+1` (complex) or `6+12` (rounds + reps of an open group); the line's SetSpec says which. */
     data class Parts(val parts: List<Int>) : SetResult
 
     /** `ooo`, `oox`: make/miss per rep. */

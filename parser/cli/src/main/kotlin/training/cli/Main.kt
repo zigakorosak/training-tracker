@@ -107,6 +107,7 @@ private fun describe(t: SetTarget): String = when (t) {
     is SetTarget.Distance -> "${fmtNum(t.metres)}m"
     is SetTarget.RpeTarget -> "rpe${fmtNum(t.rpe)}"
     is SetTarget.Myo -> "myo${t.target}"
+    SetTarget.Max -> "max"
 }
 
 private fun check(ws: Workspace): Int {
