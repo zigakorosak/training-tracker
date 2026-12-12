@@ -44,7 +44,7 @@ cli/build/install/trening/bin/trening --dir ../examples next --program Maintenan
 ## Example programs
 
 - `examples/programs/upper-lower.md`: a 4-day upper/lower split; the example logs follow it.
-- `examples/programs/maintenance.md`: every training quality at its minimum effective (maintenance) dose in four sessions a week: strength, hypertrophy, power, speed, agility, VO2max, Zone 2, anaerobic capacity, muscular endurance, mobility, flexibility, balance and tendon work, with a deload every sixth week. It uses most of the syntax: percentage waves, alias loads, complexes, rest-pause sets, rep stages, alternatives, supersets, an alternating EMOM, an AMRAP, timed and distance work, tempo, RPE caps and a custom progression.
+- `examples/programs/maintenance.md`: every training quality at its minimum effective (maintenance) dose in four sessions a week: strength, hypertrophy, power, speed, agility, VO2max, Zone 2, anaerobic capacity, muscular endurance, mobility, flexibility, balance and tendon work, with a deload every sixth week. It uses most of the syntax: percentage waves, alias loads, complexes, rest-pause sets, rep stages, alternatives, supersets, an alternating EMOM, an as-many-rounds-as-possible block, timed and distance work, tempo, RPE caps and a custom progression.
 
 ## Status
 

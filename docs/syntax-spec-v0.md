@@ -52,16 +52,18 @@ progression: double
 round: 2.5
 deload: sets -40% pct -10%
 maxes:
-  Back Squat: 140
-  Snatch: 95 tm100%
+  - Back Squat @140 sq squat
+  - Snatch @95 tm100% sn
 jumps:
-  Back Squat: 2.5
-  DB Curl: 2.5
+  - Back Squat j2.5
+  - DB Curl j2.5
 progressions:
-  slow: double j1
-  saw: steps +1 +1 +1 -3
+  - slow double j1
+  - saw steps +1 +1 +1 -3
 ---
 ```
+
+List fields (`rotation`, `maxes`, `jumps`, `progressions`) take one `- ` item per line, indented or not, which is how Obsidian stores list properties; `rotation` may also be `[A, B]`. Items are written like an exercise line and never contain `:` (Obsidian would read `Name: 140` as a nested map and refuse to show the properties); the old `Name: value` form is an error that says how to rewrite it. Loads take `@` and jumps take `j`, as on exercise lines.
 
 | Field | Meaning | Default |
 | --- | --- | --- |
@@ -70,13 +72,13 @@ progressions:
 | unit | unit of bare numbers after @ | kg |
 | bw | bodyweight used when the body log has no entry on or before the session date | none (app asks once and logs it) |
 | rest | rest when a line has no r | 120s |
-| rotation | session order | sessions in file order |
+| rotation | session order: a list, or plain text split on commas (`A, B`) or, with no commas, on spaces (`A B`) | sessions in file order |
 | tm | training max as % of true max; per lift with `tmN%` after the load in `maxes` | 90% |
-| maxes | `Name: load tmN%`, true maxes only; overrides logged maxes for this program | — |
-| jumps | per-exercise increment, `Name: value` | none (app asks) |
+| maxes | `- Name @load tmN% aliases`: true max, optional training max, then one-word aliases; the max overrides logged maxes for this program, the aliases apply everywhere | — |
+| jumps | per-exercise increment, `- Name jN` | none (app asks) |
 | jump | increment for exercises with no other jump | none |
 | progression | default progression for `@` lines | double |
-| progressions | named progressions, `name: base args` | — |
+| progressions | named progressions, `- name base args` | — |
 | deload | what a deload changes: `sets -N%` (set counts, rounded, at least 1), `load -N%` (kg loads), `pct -N%` (percentage loads lose N points) | `sets -50%`: half the sets, same weights |
 | round | step that percentage and deload loads round to | 2.5 |
 | next | program file to continue with when this one ends | — |
@@ -401,21 +403,22 @@ Settings that carry across programs (maxes, training maxes, aliases, jumps) are 
 
 ```
 # 2026-12-08
-!max Back Squat 140
-!max Snatch 95 tm100%
+!max Back Squat @140
+!max Snatch @95 tm100%
 !alias Back Squat = sq, squat
 
 # 2026-12-10 A
-!max Back Squat 145
+!max Back Squat @145
 A. Back Squat @ 3x8 [@110 8,8,8]
 ```
 
 - A block with a date and no session name holds changes outside training, such as initial setup.
-- Keys: `!max Name load [tmN%]`, `!tm Name N%`, `!alias Name = a, b`, `!jump Name value`, `!tags Name #a #b`, and the fallback settings `!unit`, `!rest`, `!tm N%`, `!progression`.
+- Keys: `!max Name @load [tmN%]`, `!tm Name N%`, `!alias Name = a, b`, `!jump Name jN`, `!tags Name #a #b`, and the fallback settings `!unit`, `!rest`, `!tm N%`, `!progression`.
 - A change applies from its session on. The app writes `!` lines when you confirm a prompt (raise max, lower training max, new jump); you can also write them by hand.
 - A value present sets; no value resets: `!tm Snatch` resets the training max for Snatch, `!max Snatch` removes that max, `!alias Back Squat` clears its aliases, `!tags Pullup` clears its muscle tags.
 - A bare `!` resets every setting that has a hard-coded value; maxes, aliases, jumps and muscle tags are only reset by name.
-- Aliases match names (so `Squat` counts as Back Squat history) and act as max shortcuts (`@70%sq`).
+- Aliases match names (so `Squat` counts as Back Squat history) and act as max shortcuts (`@70%sq`). They are usually written in the program's `maxes` (`- Back Squat @140 sq squat`); `!alias` in a log is for aliases with spaces or for a lift with no max. Either way they apply to every program and all history.
+- The `@` in `!max` and the `j` in `!jump` may be left out (`!max Back Squat 140`), as older logs do.
 - Hard-coded fallbacks: kg, rest 120s, training max 90%, double progression, rotation in file order.
 
 **Precedence:** line -> session heading -> meso heading -> program preamble -> logged `!` changes -> hard-coded fallbacks.

@@ -170,35 +170,108 @@ fun parseProgram(text: String, file: String): Parsed<Program> {
     return Parsed(program, r.diagnostics.toList())
 }
 
-/** The small YAML subset the preamble uses: `key: value`, `key: [a, b]`, and one level of `key:` + indented `Name: value`. */
+/** Preamble fields whose value is a list of `- ` items, each in exercise-line style (spec: Program preamble). */
+private val listFields = setOf("maxes", "jumps", "progressions", "rotation")
+
+/**
+ * The small YAML subset the preamble uses: `key: value`, `key: [a, b]`, and `key:` followed by `- item` lines
+ * (indented or not), which is how Obsidian writes list properties. Items carry no `:`, so Obsidian keeps them
+ * as plain text; `maxes`, `jumps` and `progressions` items are checked here so errors point at their line.
+ */
 internal fun parseYaml(lines: List<String>, firstLine: Int, r: Reporter): Map<String, Any> {
     val out = linkedMapOf<String, Any>()
-    var mapKey: String? = null
+    var listKey: String? = null
     lines.forEachIndexed { i, raw ->
         val n = firstLine + i
         if (raw.isBlank() || raw.trimStart().startsWith("#")) return@forEachIndexed
-        val indented = raw.first().isWhitespace()
         val t = raw.trim()
+        if (t == "-" || t.startsWith("- ")) {
+            val k = listKey
+            if (k == null) { r.error(n, "- item without a key: above it"); return@forEachIndexed }
+            val item = unquote(t.substring(1).trim())
+            if (item.isEmpty()) return@forEachIndexed
+            if (Regex(""":(\s|$)""").containsMatchIn(item)) {
+                r.error(n, "no : inside list items (Obsidian reads them as a map): write - ${item.replaceFirst(Regex(""":\s*"""), " ")}")
+                return@forEachIndexed
+            }
+            checkItem(k, item, n, r)
+            @Suppress("UNCHECKED_CAST")
+            (out[k] as MutableList<String>) += item
+            return@forEachIndexed
+        }
         val ci = t.indexOf(':')
+        if (raw.first().isWhitespace() && listKey != null) {
+            val hint = if (ci < 0) t else {
+                val name = t.substring(0, ci).trim()
+                val v = t.substring(ci + 1).trim()
+                when (listKey) {
+                    "maxes" -> "$name @$v"
+                    "jumps" -> "$name j$v"
+                    else -> "$name $v"
+                }
+            }
+            r.error(n, "write list items as - $hint")
+            return@forEachIndexed
+        }
         if (ci < 0) { r.error(n, "preamble line needs key: value"); return@forEachIndexed }
         val k = t.substring(0, ci).trim()
-        val v = t.substring(ci + 1).trim()
-        if (indented) {
-            val mk = mapKey
-            if (mk == null) { r.error(n, "indented line without a parent key"); return@forEachIndexed }
-            @Suppress("UNCHECKED_CAST")
-            (out[mk] as MutableMap<String, String>)[k] = v
-        } else if (v.isEmpty()) {
-            mapKey = k
-            out[k] = linkedMapOf<String, String>()
+        val v = unquote(t.substring(ci + 1).trim())
+        if (v.isEmpty()) {
+            listKey = k
+            out[k] = mutableListOf<String>()
         } else {
-            mapKey = null
+            listKey = null
             out[k] = if (v.startsWith("[") && v.endsWith("]"))
-                v.substring(1, v.length - 1).split(',').map { it.trim() }.filter { it.isNotEmpty() }
-            else v
+                v.substring(1, v.length - 1).split(',').map { unquote(it.trim()) }.filter { it.isNotEmpty() }
+                    .onEach { checkItem(k, it, n, r) }
+            else v.also { if (k in listFields && k != "rotation") r.error(n, "$k is a list: put each entry on its own - line") }
         }
     }
     return out
+}
+
+private fun unquote(s: String) =
+    if (s.length >= 2 && (s.first() == '"' && s.last() == '"' || s.first() == '\'' && s.last() == '\'')) s.substring(1, s.length - 1) else s
+
+private fun checkItem(key: String, item: String, n: Int, r: Reporter) {
+    when (key) {
+        "maxes" -> if (parseMaxEntry(item) == null) r.error(n, "maxes entry is Name @load, then optional tmN% and aliases: $item")
+        "jumps" -> if (parseJumpEntry(item) == null) r.error(n, "jumps entry is Name jN, e.g. Lateral raise j1: $item")
+        "progressions" -> if (item.split(Regex("""\s+""")).size < 2) r.error(n, "progressions entry is name base args, e.g. slow double j1: $item")
+    }
+}
+
+/** A `maxes` item: `Back squat @140 tm90% sq squat` (true max, optional training max, one-word aliases). */
+data class MaxEntry(val name: String, val load: Double, val tm: Double?, val aliases: List<String>)
+
+fun parseMaxEntry(item: String): MaxEntry? {
+    val words = item.split(Regex("""[\s,]+""")).filter { it.isNotEmpty() }
+    val i = words.indexOfFirst { it.startsWith("@") }
+    if (i < 1) return null
+    val load = words[i].substring(1).toDoubleOrNull() ?: return null
+    var tm: Double? = null
+    val aliases = mutableListOf<String>()
+    for (w in words.drop(i + 1)) {
+        val m = Regex("""^tm(\d+(?:\.\d+)?)%$""", RegexOption.IGNORE_CASE).matchEntire(w)
+        if (m != null) tm = m.groupValues[1].toDouble() else aliases += w
+    }
+    return MaxEntry(words.subList(0, i).joinToString(" "), load, tm, aliases)
+}
+
+/** A `jumps` item: `Lateral raise j1`. */
+fun parseJumpEntry(item: String): Pair<String, Double>? {
+    val words = item.split(Regex("""\s+"""))
+    if (words.size < 2) return null
+    val v = Regex("""^j(\d+(?:\.\d+)?)$""", RegexOption.IGNORE_CASE).matchEntire(words.last())?.groupValues?.get(1)?.toDouble() ?: return null
+    return words.dropLast(1).joinToString(" ") to v
+}
+
+/** A preamble list field as strings, whether written as `[a, b]`, `- ` items or (rotation only) plain text. */
+@Suppress("UNCHECKED_CAST")
+fun Map<String, Any>.list(key: String): List<String> = when (val v = this[key]) {
+    is List<*> -> v as List<String>
+    is String -> listOf(v)
+    else -> emptyList()
 }
 
 /** `body/bw-2026.md`: `MMDD` + values in column order; `# bw waist …` sets the columns. */

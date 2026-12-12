@@ -10,14 +10,14 @@ round: 2.5
 jump: 2.5
 deload: sets -50%
 maxes:
-  Back squat: 140
-  Bench press: 100
-  Deadlift: 180
-  Power clean: 90 tm100%
+  - Back squat @140 squat bs
+  - Bench press @100 bench
+  - Deadlift @180 dl
+  - Power clean @90 tm100% pc
 jumps:
-  Lateral raise: 1
+  - Lateral raise j1
 progressions:
-  slow: double j1
+  - slow double j1
 ---
 
 // A maintenance program: every training quality at its minimum effective dose, to keep what

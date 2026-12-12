@@ -15,10 +15,22 @@ class Workspace(
     val body: List<BodyEntry>,
     val diagnostics: List<Diagnostic>,
 ) {
-    /** Lowercased name or alias → canonical display name, from `!alias` lines. */
+    /**
+     * Lowercased name or alias → canonical display name, from `maxes` items in program preambles
+     * (`- Back squat @140 sq`) and `!alias` lines in logs. Aliases say two names are one lift, so they apply everywhere.
+     */
     val aliases: Map<String, String> = buildMap {
+        for (p in programs) for (m in p.preamble.list("maxes").mapNotNull { parseMaxEntry(it) }) {
+            put(m.name.lowercase(), m.name)
+            for (a in m.aliases) put(a.lowercase(), m.name)
+        }
         for (s in sessions) for (e in s.entries) {
             val (name, variants) = (e as? Entry.Setting)?.setting?.alias() ?: continue
+            if (variants.isEmpty()) { // `!alias Name` clears its aliases
+                val canon = get(name.lowercase()) ?: name
+                keys.filter { get(it) == canon && it != canon.lowercase() }.forEach { remove(it) }
+                continue
+            }
             put(name.lowercase(), name)
             for (v in variants) put(v.lowercase(), name)
         }

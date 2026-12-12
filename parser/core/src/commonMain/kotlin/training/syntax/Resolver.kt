@@ -110,8 +110,11 @@ class LoggedSettings(ws: Workspace, date: Day) {
     private fun apply(ws: Workspace, st: SettingLine) {
         val words = st.args.split(Regex("""\s+""")).filter { it.isNotEmpty() }
         fun nameAndRest(): Pair<String, List<String>> {
-            val i = words.indexOfFirst { it.first().isDigit() }
-            return if (i < 0) words.joinToString(" ") to emptyList() else words.subList(0, i).joinToString(" ") to words.subList(i, words.size)
+            val i = words.indexOfFirst { it.first().isDigit() || Regex("""^[@jJ]\d""").containsMatchIn(it) }
+            return if (i < 0) words.joinToString(" ") to emptyList()
+            else words.subList(0, i).joinToString(" ") to words.subList(i, words.size).mapIndexed { j, w ->
+                if (j == 0 && !w.first().isDigit()) w.substring(1) else w
+            }
         }
         when (st.key) {
             "" -> { tm = null; rest = null; progression = null; unit = null }
@@ -155,9 +158,8 @@ internal fun resolveRule(p: String, preamble: Map<String, Any>, depth: Int = 0):
         "double" -> return Rule.Double(1, argJump)
         "hold" -> return Rule.Hold
     }
-    @Suppress("UNCHECKED_CAST")
-    val defs = preamble["progressions"] as? Map<String, String> ?: emptyMap()
-    val def = defs.entries.firstOrNull { it.key.lowercase() == name }?.value
+    val def = preamble.list("progressions").map { it.trim() }
+        .firstOrNull { it.substringBefore(' ').lowercase() == name }?.substringAfter(' ', "")
     if (def != null && depth < 4) {
         val words = def.trim().split(Regex("""\s+"""))
         val defJump = Regex("""^j($NUM)$""").let { re -> words.firstNotNullOfOrNull { re.matchEntire(it)?.groupValues?.get(1)?.toDouble() } }
@@ -174,17 +176,25 @@ internal fun resolveRule(p: String, preamble: Map<String, Any>, depth: Int = 0):
 class Resolver(val ws: Workspace, val program: Program) {
     private val pre = program.preamble
 
-    @Suppress("UNCHECKED_CAST")
-    private fun preMap(key: String): Map<String, String> =
-        (pre[key] as? Map<String, String> ?: emptyMap()).mapKeys { ws.key(it.key) }
+    private val preMaxes: Map<String, MaxEntry> =
+        pre.list("maxes").mapNotNull { parseMaxEntry(it) }.associateBy { ws.key(it.name) }
+    private val preJumps: Map<String, Double> =
+        pre.list("jumps").mapNotNull { parseJumpEntry(it) }.associate { ws.key(it.first) to it.second }
 
     private fun preString(key: String) = pre[key] as? String
 
-    /** Rotation from the preamble, else the session names of the meso in file order. */
-    fun rotation(meso: Meso): List<String> {
-        @Suppress("UNCHECKED_CAST")
-        val r = pre["rotation"] as? List<String>
-        return r ?: meso.sessions.map { it.name }
+    /**
+     * Rotation from the preamble, else the session names of the meso in file order. Plain text
+     * (`rotation: A B`, as Obsidian may store it) splits on commas, else on spaces unless it is one session's name.
+     */
+    fun rotation(meso: Meso): List<String> = when (val r = pre["rotation"]) {
+        is List<*> -> r.map { it.toString() }
+        is String -> when {
+            ',' in r -> r.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            meso.sessions.any { it.name.equals(r.trim(), ignoreCase = true) } -> listOf(r.trim())
+            else -> r.trim().split(Regex("""\s+"""))
+        }
+        else -> meso.sessions.map { it.name }
     }
 
     /** How many micros a meso lasts: its `x`, else its longest wave, else open-ended (null). */
@@ -279,7 +289,7 @@ class Resolver(val ws: Workspace, val program: Program) {
         val progName = ex.settings.progression ?: c.progression
         val rule = resolveRule(progName, pre)
         val ruleJump = when (rule) { is Rule.Double -> rule.jump; is Rule.Steps -> rule.jump; else -> null }
-        val jump = ex.settings.jump ?: ruleJump ?: c.session.settings.jump ?: c.meso.settings.jump ?: preMap("jumps")[k]?.toDoubleOrNull()
+        val jump = ex.settings.jump ?: ruleJump ?: c.session.settings.jump ?: c.meso.settings.jump ?: preJumps[k]
             ?: stickyJump(k, c.logged) ?: preString("jump")?.toDoubleOrNull()
         var sets = setsForMicro(ex.sets, c.pos.micro, ex.line, notes)
         val myo = sets?.targets?.firstOrNull() as? Target.Myo
@@ -366,11 +376,11 @@ class Resolver(val ws: Workspace, val program: Program) {
 
     private fun percentLoad(l: Load.Percent, ex: ExerciseLine, c: Ctx, notes: MutableList<String>): ResolvedLoad {
         val k = ws.key(l.alias ?: ex.name)
-        val pm = preMap("maxes")[k]?.split(Regex("""\s+"""))
-        val max = pm?.firstOrNull()?.toDoubleOrNull() ?: c.logged.maxes[k]?.first
+        val pm = preMaxes[k]
+        val max = pm?.load ?: c.logged.maxes[k]?.first
             ?: return ResolvedLoad.Choose("no max for ${ws.canonical(l.alias ?: ex.name)}: add !max")
         val tm = ex.settings.tm ?: c.session.settings.tm ?: c.meso.settings.tm
-            ?: pm?.getOrNull(1)?.lowercase()?.removePrefix("tm")?.removeSuffix("%")?.toDoubleOrNull()
+            ?: pm?.tm
             ?: c.logged.maxes[k]?.second ?: c.logged.liftTm[k]
             ?: preString("tm")?.removeSuffix("%")?.toDoubleOrNull() ?: c.logged.tm ?: FALLBACK_TM
         val kg = roundLoad(max * tm / 100 * l.percent / 100)

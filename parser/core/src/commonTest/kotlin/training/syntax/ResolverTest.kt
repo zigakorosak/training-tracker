@@ -10,9 +10,9 @@ class ResolverTest {
         rotation: [A, B]
         jump: 2.5
         maxes:
-          Snatch: 100 tm100%
+          - Snatch @100 tm100%
         progressions:
-          saw: steps +1 +1 -2
+          - saw steps +1 +1 -2
         ---
         ## Base
         ### A
@@ -140,7 +140,7 @@ class ResolverTest {
             ---
             rotation: [A]
             maxes:
-              Snatch: 100 tm100%
+              - Snatch @100 tm100%
             ---
             ## One x2
             ### A
@@ -244,7 +244,7 @@ class ResolverTest {
         assertEquals(DeloadProfile(), DeloadProfile.parse(null))
         assertEquals(2, DeloadProfile().sets(3))
         assertEquals(1, DeloadProfile().sets(1))
-        val p = "---\nrotation: [A]\nmaxes:\n  Snatch: 93\n---\n## B\n### A\nA. Snatch @71% 3x2"
+        val p = "---\nrotation: [A]\nmaxes:\n- Snatch @93\n---\n## B\n### A\nA. Snatch @71% 3x2"
         val w = Workspace.load(mapOf("programs/p.md" to p, "logs/l.md" to "# 2026-01-01"))
         val kg = (Resolver(w, w.programs.single()).next(Day(2026, 2, 1)).lines.single().load as ResolvedLoad.Value).kg.single()
         assertEquals(60.0, kg, "93 x 90% x 71% = 59.4 -> 60 at 2.5 kg")
@@ -286,5 +286,49 @@ class ResolverTest {
         assertEquals(Position(1, 2, "B"), b.position)
         assertFalse(b.deload)
         assertEquals(4, b.lines.single().sets!!.count)
+    }
+
+    @Test fun preambleListsObsidianStyle() {
+        val p = """
+            ---
+            rotation: A B
+            maxes:
+            - Back squat @100 tm80% sq, bs
+            jumps:
+              - Curl j1
+            ---
+            ### A
+            A. Pause squat @70%sq 3x3
+
+            B. Curl @ 3x10
+            ### B
+            A. Bs @ 3x5
+        """.trimIndent()
+        val log = "# 2026-01-05 A\nB. Curl @10 3x10 [@10 10,10,10]\n# 2026-01-07 B\nA. Bs @100 3x5 [@100 5,5,5]"
+        val ws = Workspace.load(mapOf("programs/p.md" to p, "logs/l.md" to log))
+        assertEquals(emptyList(), ws.diagnostics)
+        assertEquals("Back squat", ws.canonical("bs"))
+        val n = Resolver(ws, ws.programs.single()).next(Day.parse("2026-02-01")!!)
+        assertEquals("A", n.position.session)
+        assertEquals(55.0, n.line("Pause squat").load.kg(), "100 x 80% x 70% = 56 -> 55")
+        assertEquals(11.0, (n.line("Curl").load as? ResolvedLoad.Value)?.kg?.single(), n.line("Curl").load.toString())
+    }
+
+    @Test fun oldPreambleMapsAreErrors() {
+        val p = "---\nmaxes:\n  Back squat: 140\njumps:\n- Curl: 1\n---\n### A\nA. Squat @ 3x5"
+        val d = parseProgram(p, "p.md").diagnostics.map { it.message }
+        assertTrue(d.any { "- Back squat @140" in it }, d.toString())
+        assertTrue(d.any { "no : inside list items" in it }, d.toString())
+    }
+
+    @Test fun loggedMaxTakesAt() {
+        val p = "---\nrotation: [A]\n---\n### A\nA. Snatch @70% 3x2"
+        val ws = Workspace.load(mapOf("programs/p.md" to p, "logs/l.md" to "# 2026-01-05\n!max Snatch @100 tm100%"))
+        assertEquals(70.0, Resolver(ws, ws.programs.single()).next(Day.parse("2026-02-01")!!).line("Snatch").load.kg())
+    }
+
+    @Test fun aliasClears() {
+        val ws = Workspace.load(mapOf("logs/l.md" to "# 2026-01-01\n!alias Back squat = sq\n# 2026-01-02\n!alias Back squat"))
+        assertEquals("sq", ws.canonical("sq"))
     }
 }
