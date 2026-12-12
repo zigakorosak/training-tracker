@@ -18,16 +18,21 @@ commands:
       --deload          make it a deload (default: as the meso pattern says)
       --no-deload       skip a scheduled deload
       --log             also print a log block to fill in
+  runs                  stretches of training that belong to one program, numbered
+  combined [options]    every session in a date range in one file, with the state at the end on top
+      --from YYYY-MM-DD first day (default: first logged day)
+      --to YYYY-MM-DD   last day (default: last logged day)
+      --run N           the range of run N from `runs`
+      --write           write it to generated/log-FROM-to-TO.md instead of printing it
 """
 
-fun loadDir(dir: File): Workspace {
-    val files = buildMap {
+fun readDir(dir: File): Map<String, String> = buildMap {
         dir.resolve("logs").walkTopDown().onEnter { !it.name.equals(IGNORE_FOLDER, ignoreCase = true) }.filter { it.isFile }.forEach { put("logs/" + it.relativeTo(dir.resolve("logs")).invariantSeparatorsPath, it.readText()) }
         dir.resolve("programs").walkTopDown().onEnter { !it.name.equals(IGNORE_FOLDER, ignoreCase = true) }.filter { it.isFile }.forEach { put("programs/" + it.relativeTo(dir.resolve("programs")).invariantSeparatorsPath, it.readText()) }
         dir.resolve("body").listFiles { f -> f.isFile && f.name.matches(Regex("""bw-\d{4}\.md""")) }?.forEach { put("body/" + it.name, it.readText()) }
-    }
-    return Workspace.load(files)
 }
+
+fun loadDir(dir: File): Workspace = Workspace.load(readDir(dir))
 
 fun main(argv: Array<String>) {
     val args = argv.toMutableList()
@@ -39,7 +44,8 @@ fun main(argv: Array<String>) {
     }
     if (args.isEmpty() || args[0] in setOf("-h", "--help", "help")) { print(USAGE); return }
     if (!dir.resolve("logs").isDirectory) { System.err.println("no logs/ folder in ${dir.absolutePath}"); exitProcess(2) }
-    val ws = loadDir(dir)
+    val files = readDir(dir)
+    val ws = Workspace.load(files)
     when (args[0]) {
         "check" -> exitProcess(check(ws))
         "volume" -> volume(ws, args.getOrNull(1)?.toIntOrNull() ?: 8)
@@ -48,6 +54,10 @@ fun main(argv: Array<String>) {
             printHistory(ws, args.drop(1).joinToString(" "))
         }
         "next" -> printNext(ws, args.drop(1))
+        "runs" -> programRuns(ws).forEachIndexed { i, r ->
+            println("${i + 1}. ${r.label}: ${r.from} to ${r.to}, ${r.sessions} session${if (r.sessions == 1) "" else "s"}" + if (r.program == null) " (no program file)" else "")
+        }
+        "combined" -> combined(dir, ws, files, args.drop(1))
         else -> { System.err.print(USAGE); exitProcess(2) }
     }
 }
@@ -136,4 +146,23 @@ private fun printHistory(ws: Workspace, name: String) {
         val logged = r.line.result?.let { renderResult(it) } ?: ""
         println("${r.date}  ${best.padEnd(24)}  $logged")
     }
+}
+
+private fun combined(dir: File, ws: Workspace, files: Map<String, String>, args: List<String>) {
+    fun day(s: String?) = s?.let { Day.parse(it) ?: run { System.err.println("not a date: $it"); exitProcess(2) } }
+    if (ws.sessions.isEmpty()) { System.err.println("no logged sessions"); exitProcess(1) }
+    val run = opt(args, "--run")?.let { n ->
+        programRuns(ws).getOrNull((n.toIntOrNull() ?: 0) - 1) ?: run { System.err.println("no run $n; see `trening runs`"); exitProcess(2) }
+    }
+    val from = day(opt(args, "--from")) ?: run?.from ?: ws.sessions.first().date
+    val to = day(opt(args, "--to")) ?: run?.to ?: ws.sessions.last().date
+    if (to < from) { System.err.println("--to is before --from"); exitProcess(2) }
+    val today = java.time.LocalDate.now().let { Day(it.year, it.monthValue, it.dayOfMonth) }
+    val text = combinedLog(ws, files, from, to, today)
+    if ("--write" in args) {
+        val f = dir.resolve(combinedLogPath(from, to))
+        f.parentFile.mkdirs()
+        f.writeText(text)
+        println("wrote ${f.path}")
+    } else print(text)
 }

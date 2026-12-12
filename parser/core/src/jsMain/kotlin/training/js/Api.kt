@@ -48,8 +48,12 @@ class HistoryItem(val date: String, val result: String, val best: String, val e1
 class VolumeView(val weeks: Array<String>, val tags: Array<String>, /** tags x weeks, row by row */ val counts: Array<IntArray>, val untagged: Array<String>)
 
 /** Everything in a data folder. [paths] are relative to it (`logs/2026-01-05.md`); [texts] are the file contents. */
+/** A stretch of training from one program; [program] is null when grouped by session name only. */
+class RunView(val label: String, val program: String?, val from: String, val to: String, val sessions: Int)
+
 class TrainingData(paths: Array<String>, texts: Array<String>) {
-    private val ws = Workspace.load(paths.indices.associate { paths[it] to texts[it] })
+    private val files = paths.indices.associate { paths[it] to texts[it] }
+    private val ws = Workspace.load(files)
 
     val problems: Array<Problem> = ws.diagnostics.map { Problem(it.file, it.line, it.severity == Severity.ERROR, it.message) }.toTypedArray()
 
@@ -147,4 +151,25 @@ class TrainingData(paths: Array<String>, texts: Array<String>) {
 
     /** The last week with any logged sets (YYYY-MM-DD of its Monday), or null. */
     fun lastVolumeWeek(): String? = weeklyVolume(ws).lastOrNull()?.week?.toString()
+
+    /** Program runs, newest first: suggested ranges for a combined log. */
+    fun runs(): Array<RunView> = programRuns(ws).reversed().map {
+        RunView(it.label, it.program, it.from.toString(), it.to.toString(), it.sessions)
+    }.toTypedArray()
+
+    fun firstLogDay(): String? = ws.sessions.firstOrNull()?.date?.toString()
+    fun lastLogDay(): String? = ws.sessions.lastOrNull()?.date?.toString()
+
+    /** Null when a date does not parse. */
+    fun combinedLog(from: String, to: String, today: String): String? {
+        val f = Day.parse(from) ?: return null
+        val t = Day.parse(to) ?: return null
+        return training.syntax.combinedLog(ws, files, f, t, Day.parse(today) ?: t)
+    }
+
+    fun combinedLogPath(from: String, to: String): String? {
+        val f = Day.parse(from) ?: return null
+        val t = Day.parse(to) ?: return null
+        return training.syntax.combinedLogPath(f, t)
+    }
 }

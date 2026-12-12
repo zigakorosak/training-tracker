@@ -98,6 +98,8 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     val screen: StateFlow<Screen> = _screen
 
     private var workspace: Workspace? = null
+    /** The texts [workspace] was parsed from (path -> text), for the combined log. */
+    private var files: Map<String, String> = emptyMap()
 
     /** Focus page: supersets/lines put off for later (first line of each block), and the last set ticked there. */
     var skipped by mutableStateOf(listOf<Int>())
@@ -136,11 +138,12 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                 require(File(dir, "logs").isDirectory || File(dir, "programs").isDirectory) {
                     "No logs/ or programs/ in $folder"
                 }
-                Workspace.load(DataFolder(dir).readAll())
+                val all = DataFolder(dir).readAll()
+                all to Workspace.load(all)
             }
         }
         return result.getOrElse { _screen.value = Screen.Problem(it.message ?: it.toString()); null }
-            ?.also { workspace = it }
+            ?.let { (all, ws) -> files = all; workspace = ws; ws }
     }
 
     private fun sessionNames(p: Program) = p.mesos.flatMap { m -> m.sessions.map { it.name.lowercase() } }.toSet()
@@ -198,6 +201,23 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
     fun historyTab(tab: Int) { (_screen.value as? Screen.History)?.let { _screen.value = it.copy(tab = tab) } }
     fun openExercise(name: String) { (_screen.value as? Screen.History)?.let { _screen.value = it.copy(exercise = name) } }
+    /**
+     * Writes generated/log-FROM-to-TO.md (replacing an older one) and hands back its path and text.
+     * The parser never reads generated/, so it does not count twice.
+     */
+    fun writeCombined(from: Day, to: Day, done: (path: String, text: String) -> Unit) {
+        val ws = workspace ?: return
+        val folder = prefs.folder ?: return
+        viewModelScope.launch {
+            val rel = combinedLogPath(from, to)
+            val text = combinedLog(ws, files, from, to, today())
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { File(folder, rel).apply { parentFile?.mkdirs() }.writeText(text) }.isSuccess
+            }
+            if (ok) done(rel, text)
+        }
+    }
+
     fun closeExercise() { (_screen.value as? Screen.History)?.let { _screen.value = it.copy(exercise = null) } }
 
     fun openProgram(file: String) {

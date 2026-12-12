@@ -1,6 +1,6 @@
 package training.syntax
 
-// Parsed form of the files described in docs/syntax-spec-v0.md.
+// Parsed form of the files described in docs/syntax.md.
 // The parser never throws on bad input: it keeps what it can and reports Diagnostics.
 
 enum class Severity { ERROR, WARNING }

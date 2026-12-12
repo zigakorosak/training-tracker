@@ -1,63 +1,99 @@
 # Training tracker
 
-A plain-file system for planning and logging strength training and body measurements. Every file is plain markdown that reads well in any editor or Obsidian; a parser reads the same files to work out progression, weekly volume and history. There is no database: the log files are the history.
+Plan and log strength training in plain text files. Write programs and logs in markdown, with any text editor or in Obsidian. The tools here read the same files to show what to lift next and to chart your history.
+
+- **No database.** Your log files are the history. Edit or delete a line and every number follows.
+- **No lock-in.** Every file is readable without the app, and it syncs with anything that syncs folders (Syncthing, Obsidian Sync, Dropbox, git).
+- **Progression is worked out for you.** The tools pick each weight from your program and your last sessions: double progression, rep ranges, percentages of a max, waves, deloads.
+- **Numbers, not verdicts.** The tools never call a lift "stalled". A worse session can have good reasons, and only you know them.
+
+![The Android app: program list, a set in progress, exercise history and weekly volume](docs/images/app.png)
+
+## What it looks like
+
+A program line says what to do:
 
 ```
-# 2026-01-05 Lower A r120s pdouble
+A. Back squat @ 3x5-8 r3min #quads #glutes
+```
+
+Back squat, at your working weight (`@`), 3 sets climbing from 5 to 8 reps, 3 minutes rest, counted for quads and glutes.
+
+The log line is the same line with what you did in `[ ]` at the end:
+
+```
+# 2026-01-05 Lower A
 A. Back squat @ 3x5-8 r3min #quads #glutes [@110 6,6,6]
-C. Leg press @ 1xmyo12(r15s) #quads [@160 13+5+4+2+1]
 ```
 
-A log line is the program line (exercise, load, sets × reps, settings, muscle tags) with what was done in `[ ]`.
+The next session works out the weight and reps from that. The full syntax is in [docs/syntax.md](docs/syntax.md).
 
-## Contents
+## The tools
+
+| Tool | What it is for | Where |
+| --- | --- | --- |
+| Android app | Logging at the gym: the next session with every weight, set by set entry, rest timer, history, volume and combined logs | [app/](app/README.md) |
+| Obsidian plugin | The next session, a log to fill in, history, volume and combined logs inside Obsidian, on desktop, Android and iPhone | [obsidian/](obsidian/README.md) |
+| Command line | The same checks and views in a terminal | [parser/](parser/README.md) |
+
+All three use one parser, written in Kotlin Multiplatform, so they always agree on what a file means.
+
+## Your data folder
 
 ```
-docs/syntax-spec-v0.md   the syntax: programs, logs, body measurements
-docs/ios-notes.md        iPhone plan and research (deferred)
-parser/                  Kotlin Multiplatform parser + desktop CLI
-app/                     Android app (Jetpack Compose) for logging sessions
-obsidian/                Obsidian plugin: next session, log template, history, volume (desktop and mobile)
-examples/                made-up data folder: two programs, two weeks of logs, a body log
+programs/    your programs, written by hand; the tools only read them
+logs/        one file per session (the app and the plugin write these)
+body/        bodyweight and other measurements, one file per year: bw-2026.md
+generated/   combined logs made on request; never read back
 ```
 
-A data folder looks like this (the app is meant to run on a folder synced between phone and computer):
+Put the folder somewhere that syncs between your phone and computer, then point the app or plugin at it. A folder named `ignore` anywhere inside is skipped, which is a good place for old programs and drafts.
 
-```
-programs/      programs, written by hand; the app only reads them
-logs/          one file per session, plus settings-only blocks
-body/          body measurements, one file per year (bw-2026.md), one line per day
-```
+[examples/](examples) is a complete made-up data folder to try things on. It has two programs, two weeks of logs and a body log:
 
-## Try it
+- `examples/programs/upper-lower.md`: a 4-day upper/lower split. The example logs follow it.
+- `examples/programs/maintenance.md`: every training quality at a minimum maintenance dose in four sessions a week, with a deload every sixth week. It uses most of the syntax: percentage waves, supersets, rest-pause sets, an EMOM, timed work, tempo and a custom progression.
 
-Needs JDK 21.
+## Quick start
+
+**On an Android phone:** install the app from the [latest release](https://github.com/zigakorosak/training-tracker/releases/latest/download/training.apk), choose your data folder, and start a session. See [app/README.md](app/README.md).
+
+**In Obsidian:** build and install the plugin as described in [obsidian/README.md](obsidian/README.md).
+
+**In a terminal** (needs JDK 21):
 
 ```
 cd parser
-./gradlew test installDist
-cli/build/install/trening/bin/trening --dir ../examples check
-cli/build/install/trening/bin/trening --dir ../examples volume 4
-cli/build/install/trening/bin/trening --dir ../examples history squat
-cli/build/install/trening/bin/trening --dir ../examples next --log
-cli/build/install/trening/bin/trening --dir ../examples next --program Maintenance
+./gradlew installDist
+alias trening=$PWD/cli/build/install/trening/bin/trening
+trening --dir ../examples check          # parse everything, list problems
+trening --dir ../examples next --log     # the next session, with a log block to fill in
+trening --dir ../examples history squat  # every squat session with estimated 1RM
+trening --dir ../examples volume 4       # hard sets per muscle, last 4 weeks
+trening --dir ../examples combined       # every session in one file
 ```
 
-## Example programs
+## Documentation
 
-- `examples/programs/upper-lower.md`: a 4-day upper/lower split; the example logs follow it.
-- `examples/programs/maintenance.md`: every training quality at its minimum effective (maintenance) dose in four sessions a week: strength, hypertrophy, power, speed, agility, VO2max, Zone 2, anaerobic capacity, muscular endurance, mobility, flexibility, balance and tendon work, with a deload every sixth week. It uses most of the syntax: percentage waves, alias loads, complexes, rest-pause sets, rep stages, alternatives, supersets, an alternating EMOM, an as-many-rounds-as-possible block, timed and distance work, tempo, RPE caps and a custom progression.
+- [docs/syntax.md](docs/syntax.md): the file format for programs, logs and body measurements.
+- [app/README.md](app/README.md): the Android app, how to install it and how releases work.
+- [obsidian/README.md](obsidian/README.md): the Obsidian plugin.
+- [parser/README.md](parser/README.md): the parser, the command line tool and how to build them.
+- [docs/ios-notes.md](docs/ios-notes.md): research and a plan for an iPhone app (not started).
 
 ## Status
 
-- Syntax spec v0 settled; covers supersets, alternatives, rest-pause (myo) sets, rep stages, waves, percentages, RPE, timed work, tags and settings.
-- Parser v0 reads every construct the examples use and reports problems as `file:line` diagnostics; analysis gives weekly sets per muscle and per-exercise history with estimated 1RM.
-- Next-session resolver: rotation and meso/micro position, double progression, rep stages, steps, hold, waves, percentage loads from maxes and training max, bodyweight loads, jump lookup; a writer turns the finished session into a log with the settings that applied.
-- Deloads: a default profile (half the sets, same weights), scheduled with `x/x/x/d` meso patterns or taken on demand; they never move progression.
-- Obsidian plugin v0.1: next session, today's log to fill in, history, weekly volume, problems (see `obsidian/README.md`).
-- Android app v0.1: next session, set-by-set logging with increase/hold, background rest timer, crash-safe drafts, writes the log file (see `app/README.md`).
-- Not done: program chaining, floating timer bubble, widget, an Obsidian plugin.
+Working:
+- the syntax;
+- the parser and command line tool;
+- next-session progression with deloads;
+- the Android app (v0.9);
+- the Obsidian plugin (v0.2).
 
-The tools report numbers and never label a lift as stalled: performance depends on what came earlier in the session, and a technique reset can look like a step back while working the muscle better. That call is the lifter's.
+Planned:
+- chaining one program into the next;
+- a floating rest-timer bubble and a home-screen widget;
+- prompts to raise a max or set a new jump;
+- an iPhone app.
 
 All data in `examples/` is made up.

@@ -1,38 +1,73 @@
-# Parser
+# Parser and command line tool
 
-Kotlin Multiplatform. The parser and analysis live in shared code (`core/`, common Kotlin only, no `java.*`), so the Android app, the desktop CLI (`cli/`) and a later Obsidian plugin compiled to JS can all use it.
+The parser reads a data folder and works out everything the tools show: the next session, history, weekly volume and combined logs. It is Kotlin Multiplatform common code, with no `java.*`, so the same code runs in the Android app (JVM), the command line tool (JVM) and the Obsidian plugin (JavaScript).
+
+The parser never throws on bad input. It keeps what it can and returns problems as `file:line: error: ...`. Analysis only reports numbers: it never labels a lift as stalled.
+
+## Command line
+
+Needs JDK 21. `./gradlew` downloads Gradle and Kotlin the first time.
+
+```
+./gradlew installDist                   # builds cli/build/install/trening/bin/trening
+trening --dir DIR COMMAND
+```
+
+`DIR` is the data folder. The default is the current folder.
+
+| Command | What it prints |
+| --- | --- |
+| `check` | every parse error and warning |
+| `next` | the next session of a program: weights and where they came from, sets, rest, last result |
+| `next --log` | the same, plus a log block to paste into `logs/` and fill in |
+| `next --program NAME --date YYYY-MM-DD` | for a given program or date |
+| `next --deload` / `--no-deload` | force or skip a deload |
+| `history EXERCISE` | every logged session of one exercise, with best set and estimated 1RM |
+| `volume [WEEKS]` | hard sets per muscle tag per week (default 8 weeks) |
+| `runs` | numbered stretches of training on one program, to pick a combined log range from |
+| `combined` | every session from the first to the last logged day in one file, state on top |
+| `combined --from DATE --to DATE` | only that range |
+| `combined --run N` | the range of run N from `runs` |
+| `combined --write` | write it to `generated/log-FROM-to-TO.md` instead of printing it |
+
+Try it on the example folder:
+
+```
+trening --dir ../examples check
+trening --dir ../examples next --log
+trening --dir ../examples runs
+trening --dir ../examples combined --run 1
+```
+
+## Tests
+
+```
+./gradlew :core:allTests                       # unit tests on the JVM and on Node
+./gradlew test                                 # also checks that every file in ../examples parses
+./gradlew test -Pcorpus=/path/to/data          # the same check on your own data folder
+```
+
+## Code
 
 ```
 core/src/commonMain/kotlin/training/syntax/
   Model.kt        parsed data types
-  LineParser.kt   exercise lines, tokens, loads, sets, [results]
-  FileParsers.kt  logs, programs (with YAML preamble), body log
+  LineParser.kt   exercise lines: tokens, loads, sets, [results]
+  FileParsers.kt  logs, programs (with their YAML preamble), body log
   Workspace.kt    a whole data folder: sessions, programs, body log, aliases
-  Analysis.kt     sets done, weekly volume per muscle tag, history and estimated 1RM
-  Resolver.kt     next session of a program: position, loads, rep stages, steps, waves, %, bodyweight
-  LogWriter.kt    a session + results → log text with resolved settings
+  Resolver.kt     the next session: position, loads, rep stages, steps, waves, percentages, bodyweight, deloads
+  LogWriter.kt    a finished session to log text
+  Analysis.kt     sets done, weekly volume, history and estimated 1RM
+  Combined.kt     program runs and the combined log
   Day.kt          dates without a library
-cli/              desktop command-line tool (JVM)
+core/src/jsMain/  the JavaScript API used by the Obsidian plugin
+cli/              the command line tool
 ```
 
-## Build and run
-
-Needs JDK 21; `./gradlew` downloads Gradle and Kotlin on first use.
-
-```
-./gradlew test          # unit tests + every file in ../examples must parse
-./gradlew test -Pcorpus=/path/to/data   # same check on your own data folder
-./gradlew installDist   # builds cli/build/install/trening/bin/trening
-trening --dir ../examples check
-trening --dir ../examples volume 4
-trening --dir ../examples history squat
-trening --dir ../examples next --log           # next session + a log block to fill in
-```
-
-The parser never throws on bad input: it keeps what it can and returns diagnostics (`file:line: error: …`). Analysis only reports numbers; it never labels a lift as stalled (see the spec, Progression).
+The Android app in `../app` is built from this Gradle project when an Android SDK is set up.
 
 ## Not done yet
 
-- `next:` program chaining, `e`/`cap` timing, `!` prompts (raise max, new jump).
-- The generated combined log with current state on top.
-- JS target for Obsidian. The Android app is in `../app` (built from this Gradle project when an Android SDK is set up).
+- `next:` program chaining.
+- `e` and `cap` timing in the resolver.
+- `!` prompts (raise a max, set a new jump).

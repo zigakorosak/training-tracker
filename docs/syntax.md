@@ -1,23 +1,37 @@
-# Workout Tracker — Syntax Spec v0
+# Syntax
 
-## Overview
+This is the file format the training tracker reads and writes: programs, session logs and body measurements. Every file is plain markdown, so it reads well in any text editor or in Obsidian, and the parser reads the same files to work out progression, volume and history.
 
-The tracker reads plain markdown program files and writes plain markdown logs; all data stays human-readable and editable in any text editor or Obsidian.
-
-- **Platform (decided 2026-12-11):** native Android app in Kotlin on a folder synced with Syncthing. The parser is a Kotlin Multiplatform library shared by the app, a desktop CLI (JVM) and a later Obsidian plugin (Kotlin/JS). Native because the app needs a floating bubble, home-screen widget, background rest timer (foreground service), keep-screen-on and full file access, none of which a web view can do.
-- **Program files** are authored by hand; the app only reads them.
-- **Logs** are the only history: the app scans them on startup (~10,000 lines/year parses in milliseconds), no database or cache.
-- **State** (next weight, next session) is derived from program + logs, never stored separately.
+- **Programs** are written by hand. The tools only read them.
+- **Logs** are the only history. The tools read all of them on every start (about 10,000 lines a year parse in milliseconds), and there is no database or cache.
+- **State** (the next weight, the next session) is always worked out from programs and logs, never stored separately.
 
 ```
 training/
-  programs/      authored, app reads only
-  logs/          one file per session (+ settings-only blocks), source of truth
+  programs/      programs, written by hand; read only
+  logs/          one file per session (plus settings-only blocks); the source of truth
   body/          body measurements, one file per year (bw-2026.md)
-  generated/     combined log with current state on top; rebuilt, parser ignores
+  generated/     combined logs, made on request; never read
 ```
 
 A folder named `ignore` anywhere inside (`logs/ignore/`, `programs/ignore/old/`) is never read: a place for old programs, drafts and logs kept out of history. A single program or log file can also be switched off with `ignore: true` in its preamble.
+
+**Contents**
+
+- [Writing style](#writing-style)
+- [Program preamble](#program-preamble)
+- [Exercise line](#exercise-line): groups and supersets, alternatives, timed groups
+- [Load](#load)
+- [Sets, reps and RPE](#sets-reps-and-rpe): rest-pause sets, rep stages
+- [Modifiers and comments](#modifiers-and-comments)
+- [History and jumps](#history-and-jumps)
+- [Progression](#progression)
+- [Program structure](#program-structure): heading tokens, waves
+- [Logs](#logs): log line, resolved settings, not counted, combined log
+- [Settings changes](#settings-changes)
+- [Tags](#tags)
+- [Body measurements log](#body-measurements-log)
+- [Design decisions](#design-decisions)
 
 ### Writing style
 
@@ -348,11 +362,7 @@ A. Back Squat @100 3x5
 ```
 
 - The parser reads every `.md` file in `logs/` and splits on headers.
-- `generated/2026.md` is a combined log, with current state at the top, rebuilt whenever a session file changes; it is read-only by convention and ignored by the parser. Its first line:
-
-```
-// generated — edits here are overwritten, edit files in logs/
-```
+- `generated/` holds combined logs (see Combined log); the parser never reads it.
 
 Session header format: `# YYYY-MM-DD [session] [deload] [nocount] [mesoM.N] [setting tokens] [#tags]`. Only the date is required; a header without a session holds settings changes only.
 
@@ -440,6 +450,43 @@ Lateral raise @8 #side-delts
 - Not the same as `ignore: true`: an ignored file is never read at all (no weights, no history), while a not-counted one still sets the starting point.
 - `nocount` goes on exercise lines in programs too, for lines that should never count as training, such as warm-ups (`Warm-up squat @60 2x5 nocount`); the app copies it into the log. It is not allowed on program `##`/`###` headings.
 
+### Combined log
+
+A combined log puts every session between two dates into one file, to read a whole block at once or to send it to someone. The app, the Obsidian plugin and the command line tool (`trening combined`) all make it.
+
+- It is written to `generated/log-FROM-to-TO.md`, for example `generated/log-2026-01-05-to-2026-02-27.md`. Making the same range again replaces the file.
+- Nothing reads `generated/`, so a combined log never counts twice. Edit the files in `logs/`, not the combined log.
+- Sessions are copied as written, oldest first. A file-wide `nocount: true` is added to each of its session headers, so the copy still means the same.
+- On top is the state at the end of the range: the number of sessions, the next session of each program used, maxes and jumps in force, and the last weight and reps of every exercise in the range.
+
+```
+// generated on 2026-12-13 from logs/ -- edits here are lost when it is made again
+
+# Combined log 2026-01-05 to 2026-01-13
+
+- Sessions: 6 (Upper Lower Example)
+- Next session:
+  - Upper Lower Example: Lower B (meso 1, micro 1)
+- Maxes:
+  - Back squat @140
+- Last weights:
+  - Back squat @110 7,7,7 (2026-01-12)
+  - Bench press @85 6,6,6 (2026-01-13)
+
+---
+
+# 2026-01-05 Lower A r120s pdouble
+A. Back squat @ 3x5-8 r3min #quads #glutes [@110 6,6,6]
+...
+```
+
+**Suggested ranges.** The tools offer each stretch of training on one program as a range:
+
+- A session belongs to a program when its name is a session of that program and at least one of its exercises is in it. If several programs match, the one sharing the most exercises wins.
+- Sessions that match no program file are grouped by session name (for example `legacy`).
+- A new stretch starts when the program changes or after a gap of more than 28 days.
+- Settings-only blocks and `nocount` sessions neither start nor break a stretch.
+
 ## Settings changes
 
 Settings that carry across programs (maxes, training maxes, aliases, jumps) are `!` lines in the logs; the current state is all of them read in date order.
@@ -466,7 +513,7 @@ A. Back Squat @ 3x8 [@110 8,8,8]
 
 **Precedence:** line -> session heading -> meso heading -> program preamble -> logged `!` changes -> hard-coded fallbacks.
 
-**Current state** (maxes, training maxes, aliases, jumps, working weights, program position) is written at the top of the generated combined log, so it is readable in one place; change it only with `!` lines.
+The current state (maxes, jumps, working weights, program position) can be read at the top of a combined log; change it only with `!` lines.
 
 ## Tags
 
@@ -512,17 +559,13 @@ Body measurements live in `body/`, one file per year (`body/bw-2026.md`), one li
 | `sleep` | hours |
 | any other word | custom number, no unit |
 
-## Open questions
+## Design decisions
 
-The core syntax is settled; the next step is a parser prototype tested on the real files in `logs/` and `programs/`.
-
-None at the moment.
-
-Settled:
+Choices that shape the syntax, and the reasons where they are not obvious:
 
 - Stage progressions are rep ranges (`3x2-3`), see Rep stages.
 - Deloads have a default profile and are scheduled with `x/x/x/d` meso patterns.
 - Percentage and deload loads round to 2.5 kg unless the preamble sets `round`.
-- Sessions without a program use the session name `legacy` (a header with only a date holds settings), and each line writes what was done as its prescription, e.g. `Bs @110 3x6 [@110 6]`.
+- Old training typed in from another source uses the session name `legacy` (a header with only a date holds settings), and each line writes what was done as its prescription, e.g. `Bs @110 3x6 [@110 6]`.
 - Per-side work is not marked; a comment is enough when it matters (`2x30s // per side`).
 - Uneven weight steps (cable stacks) need no syntax: the weight is entered by hand or when the app asks for the next weight.

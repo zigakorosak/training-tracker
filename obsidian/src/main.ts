@@ -1,5 +1,5 @@
 import {
-  App, ItemView, Notice, Platform, Plugin, PluginSettingTab, Setting, TAbstractFile, TFile, WorkspaceLeaf,
+  App, ItemView, Modal, Notice, Platform, Plugin, PluginSettingTab, Setting, TAbstractFile, TFile, WorkspaceLeaf,
   debounce, moment, normalizePath, setIcon,
 } from 'obsidian'
 import { TrainingData, HistoryItem } from 'training-core'
@@ -31,6 +31,7 @@ export default class TrainingPlugin extends Plugin {
     this.addRibbonIcon('dumbbell', 'Training', () => this.openView())
     this.addCommand({ id: 'open', name: 'Open training view', callback: () => this.openView() })
     this.addCommand({ id: 'log-next', name: 'Create log for the next session', callback: () => this.createLog() })
+    this.addCommand({ id: 'combined', name: 'Create combined log', callback: () => this.combinedLog() })
     this.addCommand({ id: 'check', name: 'Check training files', callback: () => this.check() })
     this.addSettingTab(new TrainingSettingTab(this.app, this))
 
@@ -115,6 +116,27 @@ export default class TrainingPlugin extends Plugin {
     }
     await this.app.workspace.getLeaf(false).openFile(file)
     new Notice(`${next.session}: fill in the [ ] on each line as you go`)
+  }
+
+  /** Asks for a date range (with program runs to pick from) and writes generated/log-FROM-to-TO.md. */
+  async combinedLog() {
+    const d = await this.data()
+    if (!d.firstLogDay()) { new Notice('Nothing logged yet'); return }
+    new CombinedLogModal(this.app, this, d).open()
+  }
+
+  async writeCombined(d: TrainingData, from: string, to: string) {
+    const text = d.combinedLog(from, to, this.today())
+    const rel = d.combinedLogPath(from, to)
+    if (text == null || rel == null) { new Notice('Dates must be YYYY-MM-DD'); return }
+    const path = this.vaultPath(rel)
+    const folder = this.vaultPath('generated')
+    if (!this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder)
+    const existing = this.app.vault.getAbstractFileByPath(path)
+    let file: TFile
+    if (existing instanceof TFile) { await this.app.vault.modify(existing, text); file = existing }
+    else file = await this.app.vault.create(path, text)
+    await this.app.workspace.getLeaf(false).openFile(file)
   }
 
   async check() {
@@ -211,6 +233,8 @@ class TrainingView extends ItemView {
   private renderHistory(el: HTMLElement, d: TrainingData) {
     if (this.exercise) return this.renderExercise(el, d, this.exercise)
     const all = d.exercises()
+    const combined = el.createEl('button', { text: 'Combined log...', cls: 'training-wide' })
+    combined.onclick = () => this.plugin.combinedLog()
     const search = el.createEl('input', { type: 'search', placeholder: 'Find an exercise', cls: 'training-wide' })
     search.value = this.query
     const list = el.createDiv()
@@ -333,6 +357,49 @@ class TrainingView extends ItemView {
       row.onclick = () => this.plugin.openAt(p.file, p.line)
     }
   }
+}
+
+/** Date range for a combined log; each program run is a one-tap range. */
+class CombinedLogModal extends Modal {
+  constructor(app: App, private plugin: TrainingPlugin, private d: TrainingData) { super(app) }
+
+  onOpen() {
+    const el = this.contentEl
+    el.addClass('training-view')
+    this.titleEl.setText('Combined log')
+    el.createDiv({ text: 'Every session between two dates in one file, with maxes, next session and last weights at the end of the range on top.', cls: 'training-muted training-small' })
+    let from = this.d.firstLogDay()!, to = this.d.lastLogDay()!
+    const dates = el.createDiv('training-dates')
+    const fromIn = dates.createEl('input', { type: 'date', value: from })
+    dates.createSpan({ text: 'to' })
+    const toIn = dates.createEl('input', { type: 'date', value: to })
+    fromIn.onchange = () => { from = fromIn.value }
+    toIn.onchange = () => { to = toIn.value }
+    const set = (f: string, t: string) => { from = f; to = t; fromIn.value = f; toIn.value = t }
+
+    el.createDiv({ text: 'Ranges', cls: 'training-label' })
+    const all = el.createDiv('training-row training-click')
+    all.createDiv({ text: 'All logs', cls: 'training-name' })
+    all.createDiv({ text: `${this.d.firstLogDay()} to ${this.d.lastLogDay()}`, cls: 'training-muted' })
+    all.onclick = () => set(this.d.firstLogDay()!, this.d.lastLogDay()!)
+    for (const r of this.d.runs()) {
+      const row = el.createDiv('training-row training-click')
+      row.createDiv({ text: r.label, cls: 'training-name' })
+      const what = `${r.from} to ${r.to} · ${r.sessions === 1 ? '1 session' : `${r.sessions} sessions`}` + (r.program ? '' : ' · no program file')
+      row.createDiv({ text: what, cls: 'training-muted' })
+      row.onclick = () => set(r.from, r.to)
+    }
+
+    const b = el.createEl('button', { text: 'Create', cls: 'mod-cta training-wide' })
+    b.onclick = async () => {
+      if (!from || !to || to < from) { new Notice('Pick a start date on or before the end date'); return }
+      this.close()
+      await this.plugin.writeCombined(this.d, from, to)
+    }
+    el.createDiv({ text: `Writes ${this.plugin.vaultPath('generated')}/log-FROM-to-TO.md; making it again replaces it. The parser never reads generated/.`, cls: 'training-muted training-small' })
+  }
+
+  onClose() { this.contentEl.empty() }
 }
 
 class TrainingSettingTab extends PluginSettingTab {

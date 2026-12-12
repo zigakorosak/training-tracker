@@ -1,21 +1,47 @@
 # Obsidian plugin
 
-Shows the next session, history and weekly volume from a training data folder inside your vault, and writes a log to fill in. It runs on desktop and on mobile Obsidian (Android and iPhone). It uses the same parser as the app and the CLI, compiled to JavaScript and bundled into `main.js`.
+Shows your training inside Obsidian, from a data folder in your vault: the next session, a log to fill in, history, weekly volume and combined logs. It runs on desktop and on mobile Obsidian (Android and iPhone). It uses the same parser as the app and the command line tool, compiled to JavaScript.
 
 ## What it does
 
-- **Next**: the next session of a program with loads and where they came from ("+2.5 from 80"), sets, rest, the last result and notes. Supersets share a box. With several programs, a dropdown picks one.
-- **Create today's log** (button or command): writes `logs/YYYY-MM-DD.md` with every line of the session and its weight. Fill in the `[ ]` as you go (`[@82.5 6,6,5]`). If today's file exists, the session is added to it; if it is already there, the file just opens.
-- **History**: every logged exercise with a search box; tap one for its sessions, best estimated 1RM and a small e1RM chart (tap a point to read it). `nocount` lines show as "Not counted".
-- **Volume**: hard sets per muscle tag for 8 weeks; < > page through earlier weeks.
-- **Problems**: parse errors and warnings; tap one to open the file at that line. The command "Check training files" does the same.
-- It reads the folder again whenever a file in it changes.
-- Numbers only: nothing labels a lift as stalled.
+Open it with the dumbbell icon in the ribbon or the command **Open training view**. The view has four tabs.
+
+**Next:**
+- Shows the next session of a program: each weight and where it came from ("+2.5 from 80"), sets, rest, the last result and notes.
+- Lines of a superset share a box, and with several programs a dropdown picks one.
+- **Create today's log** writes `logs/YYYY-MM-DD.md` with every line and weight ready. Fill in the `[ ]` as you go, for example `[@82.5 6,6,5]`.
+- If today's file exists, the session is added to it. If the session is already there, the file just opens.
+
+**History:**
+- Every exercise you have logged, with a search box.
+- Tap one for its sessions, best estimated 1RM and a chart (tap a point to read it).
+- `nocount` lines show as "Not counted".
+
+**Volume:** hard sets per muscle tag for 8 weeks. ‹ › pages through earlier weeks.
+
+**Problems:** parse errors and warnings. Tap one to open the file at that line.
+
+**Combined log** (button in History, or the command **Create combined log**):
+- Writes every session between two dates into `generated/log-FROM-to-TO.md` and opens it.
+- Pick the dates, or tap a suggested range: all logs, or each stretch of training on one program.
+- The file starts with the next session, maxes and last weights at the end of the range.
+- Making it again replaces it, and nothing reads `generated/` back, so no session counts twice.
+
+The view refreshes whenever a file in the data folder changes. Numbers only: nothing labels a lift as stalled.
 
 ## Install
 
-1. Build it: `scripts/build-obsidian.sh` (needs a JDK and Node).
-2. Copy `obsidian/dist/main.js`, `manifest.json` and `styles.css` to `<vault>/.obsidian/plugins/training-tracker/`, or pass that folder to the script.
-3. In Obsidian, go to Settings > Community plugins, turn on **Training**, and set **Data folder** to the folder with `logs/`, `programs/` and `body/` (relative to the vault root; empty = the vault root).
+The plugin is not in the Obsidian community list. Build it and copy it into your vault:
 
-The plugin does not update itself. Rebuild and copy it when you want a new version.
+1. Build it (needs a JDK 21 and Node): `scripts/build-obsidian.sh`. To build and copy in one step, pass the plugin folder: `scripts/build-obsidian.sh <vault>/.obsidian/plugins/training-tracker`.
+2. Otherwise, copy `obsidian/dist/main.js`, `manifest.json` and `styles.css` to `<vault>/.obsidian/plugins/training-tracker/` yourself.
+3. In Obsidian, open Settings > Community plugins and turn on **Training**.
+4. In the plugin settings, set **Data folder** to the folder with `programs/`, `logs/` and `body/`, relative to the vault root. Leave it empty if those folders are at the root.
+
+If your vault syncs, including its `.obsidian` folder, the plugin reaches your phone too.
+
+The plugin never updates itself: rebuild and copy it to get a new version.
+
+## Development
+
+`src/main.ts` is the whole plugin. `esbuild` bundles it with the Kotlin parser from `../parser/core` (built by `:core:jsProductionLibraryDistribution`). The parser's tests run on JavaScript as well as the JVM (`./gradlew :core:allTests`).

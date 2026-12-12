@@ -52,6 +52,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.content.Intent
+import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.ui.platform.LocalContext
 import training.app.ProgressSummary
 import training.app.Screen
 import training.app.SessionViewModel
@@ -61,6 +69,7 @@ import training.syntax.Workspace
 import training.syntax.fmtNum
 import training.syntax.history
 import training.syntax.loggedExercises
+import training.syntax.programRuns
 import training.syntax.weeklyVolume
 import java.time.LocalDate
 import java.time.format.TextStyle
@@ -123,8 +132,13 @@ internal fun HistoryScreen(vm: SessionViewModel, s: Screen.History) {
             SecondaryTabRow(selectedTabIndex = s.tab, containerColor = MaterialTheme.colorScheme.background) {
                 Tab(s.tab == 0, onClick = { vm.historyTab(0) }, text = { Text("Exercises") })
                 Tab(s.tab == 1, onClick = { vm.historyTab(1) }, text = { Text("Volume") })
+                Tab(s.tab == 2, onClick = { vm.historyTab(2) }, text = { Text("Combined") })
             }
-            if (s.tab == 0) ExerciseList(s.ws) { vm.openExercise(it) } else VolumePage(s.ws)
+            when (s.tab) {
+                0 -> ExerciseList(s.ws) { vm.openExercise(it) }
+                1 -> VolumePage(s.ws)
+                else -> CombinedPage(vm, s.ws)
+            }
         }
     }
 }
@@ -423,4 +437,111 @@ private fun Day.short(): String {
     val d = LocalDate.of(year, month, day)
     return "${d.dayOfMonth} ${d.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())}" +
         if (d.year != LocalDate.now().year) " ${d.year % 100}" else ""
+}
+
+// ---- combined log --------------------------------------------------------------------------------
+
+/** One date range to offer: all logs, or a run of one program. */
+private data class Range(val label: String, val detail: String, val from: Day, val to: Day)
+
+@Composable
+private fun CombinedPage(vm: SessionViewModel, ws: Workspace) {
+    val ranges = remember(ws) {
+        val first = ws.sessions.firstOrNull()?.date
+        val last = ws.sessions.lastOrNull()?.date
+        val runs = programRuns(ws).reversed().map { r ->
+            val n = if (r.sessions == 1) "1 session" else "${r.sessions} sessions"
+            Range(r.label, "${r.from.short()} to ${r.to.short()} · $n" + if (r.program == null) " · no program file" else "", r.from, r.to)
+        }
+        listOfNotNull(if (first != null && last != null) Range("All logs", "${first.short()} to ${last.short()}", first, last) else null) + runs
+    }
+    if (ranges.isEmpty()) {
+        Text("Nothing logged yet.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    var from by remember(ws) { mutableStateOf(ranges.first().from) }
+    var to by remember(ws) { mutableStateOf(ranges.first().to) }
+    var picking by remember { mutableStateOf<Boolean?>(null) } // true: from, false: to
+    var written by remember(ws) { mutableStateOf<Pair<String, String>?>(null) }
+    val context = LocalContext.current
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            Text(
+                "Every session between two dates in one file, with the next session, maxes and last weights at the end of the range on top.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { picking = true }, modifier = Modifier.weight(1f)) { Text(from.toString()) }
+                Text("to")
+                OutlinedButton(onClick = { picking = false }, modifier = Modifier.weight(1f)) { Text(to.toString()) }
+            }
+            Button(
+                onClick = { vm.writeCombined(from, to) { path, text -> written = path to text } },
+                enabled = from <= to,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            ) { Text("Create combined log") }
+            written?.let { (path, text) ->
+                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Saved $path", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                            .putExtra(Intent.EXTRA_SUBJECT, path.substringAfterLast('/'))
+                        context.startActivity(Intent.createChooser(send, null))
+                    }) { Text("Share") }
+                }
+            }
+            Text(
+                "RANGES",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = 16.dp),
+            )
+        }
+        items(ranges) { r ->
+            val selected = r.from == from && r.to == to
+            Card(
+                onClick = { from = r.from; to = r.to; written = null },
+                shape = RoundedCornerShape(16.dp),
+                colors = outlinedCardColors(),
+                border = BorderStroke(if (selected) 2.dp else hairline, if (selected) MaterialTheme.colorScheme.primary else lineColor()),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text(r.label, fontWeight = FontWeight.SemiBold)
+                    Text(r.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        item {
+            Text(
+                "The file goes in generated/; making it again replaces it. It is never read back, so nothing counts twice.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+    }
+
+    picking?.let { isFrom ->
+        DayPicker(if (isFrom) from else to, onDismiss = { picking = null }) { d ->
+            if (isFrom) from = d else to = d
+            written = null
+            picking = null
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DayPicker(initial: Day, onDismiss: () -> Unit, onPick: (Day) -> Unit) {
+    val state = rememberDatePickerState(initialSelectedDateMillis = initial.epochDay * 86_400_000L)
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = { state.selectedDateMillis?.let { onPick(Day.fromEpochDay(it / 86_400_000L)) } ?: onDismiss() }) { Text("OK") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    ) { DatePicker(state) }
 }
