@@ -5,7 +5,7 @@ Logs a session on the phone from the same plain files the CLI reads. Kotlin + Je
 ## What it does
 
 - Asks once for "All files access" and the data folder (the one with `logs/`, `programs/`, `body/`; usually a Syncthing folder), then reads and writes it directly.
-- Home lists the programs in `programs/` (except those with `ignore: true` in the preamble), each with its next session, when it was last trained and whether a session is in progress; tap one to start or resume it. Pull the list down to read the folder again (new or edited files) and check for a new app version. Back returns to the list and keeps what was entered.
+- Home lists the programs in `programs/` (except those with `ignore: true` in the preamble or inside an `ignore` folder), each with its next session, when it was last trained and whether a session is in progress; tap one to start or resume it. Pull the list down to read the folder again (new or edited files) and check for a new app version. Back returns to the list and keeps what was entered.
 - A session has two tabs (swipe or tap; the app remembers the last one):
   - **Focus**: only the set to do now (exercise, set N of M, big kg × reps fields, a Done button that says what follows: "rest 2:00" or "then Press") and what comes next. Supersets go round by round (A1, A2, A1, A2…). **Skip for now** / **Skip superset** moves it to the end; **Undo last set** takes back a Done.
   - **All exercises**: every exercise as values, not log syntax: weight (and the increase), sets × target, rest (or "Then X" inside a superset), tempo, last result ("150 kg × 5 · 5 · 5"), alternatives, comments. Each card's ⋮ menu adds or removes a set and opens a note.

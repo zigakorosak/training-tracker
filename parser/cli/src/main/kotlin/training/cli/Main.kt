@@ -23,8 +23,8 @@ commands:
 
 fun loadDir(dir: File): Workspace {
     val files = buildMap {
-        dir.resolve("logs").walkTopDown().filter { it.isFile }.forEach { put("logs/" + it.relativeTo(dir.resolve("logs")).invariantSeparatorsPath, it.readText()) }
-        dir.resolve("programs").walkTopDown().filter { it.isFile }.forEach { put("programs/" + it.relativeTo(dir.resolve("programs")).invariantSeparatorsPath, it.readText()) }
+        dir.resolve("logs").walkTopDown().onEnter { !it.name.equals(IGNORE_FOLDER, ignoreCase = true) }.filter { it.isFile }.forEach { put("logs/" + it.relativeTo(dir.resolve("logs")).invariantSeparatorsPath, it.readText()) }
+        dir.resolve("programs").walkTopDown().onEnter { !it.name.equals(IGNORE_FOLDER, ignoreCase = true) }.filter { it.isFile }.forEach { put("programs/" + it.relativeTo(dir.resolve("programs")).invariantSeparatorsPath, it.readText()) }
         dir.resolve("body").listFiles { f -> f.isFile && f.name.matches(Regex("""bw-\d{4}\.md""")) }?.forEach { put("body/" + it.name, it.readText()) }
     }
     return Workspace.load(files)

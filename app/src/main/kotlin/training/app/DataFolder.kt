@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import training.syntax.Day
 import java.io.File
+import training.syntax.IGNORE_FOLDER
 
 /**
  * The data folder (logs/, programs/, body/), read and written with plain file access.
@@ -16,7 +17,9 @@ class DataFolder(val root: File) {
     fun readAll(): Map<String, String> = buildMap {
         for (dir in listOf("logs", "programs")) {
             val d = File(root, dir)
-            d.walkTopDown().filter { it.isFile && it.name.endsWith(".md") }.forEach {
+            // never descends into an `ignore` folder
+            d.walkTopDown().onEnter { !it.name.equals(IGNORE_FOLDER, ignoreCase = true) }
+                .filter { it.isFile && it.name.endsWith(".md") }.forEach {
                 put("$dir/" + it.relativeTo(d).invariantSeparatorsPath, it.readText())
             }
         }

@@ -4,6 +4,11 @@ package training.syntax
  * Everything in a data folder, parsed: `logs/`, `programs/`, `body/bw-YYYY.md`.
  * Takes file contents rather than paths so it works with any file API (JVM, Android SAF, Obsidian).
  */
+/** A folder named `ignore` (any case) anywhere in the data folder is never read (spec: Overview). */
+const val IGNORE_FOLDER = "ignore"
+
+fun isIgnoredPath(path: String): Boolean = path.split('/').dropLast(1).any { it.equals(IGNORE_FOLDER, ignoreCase = true) }
+
 class Workspace(
     val sessions: List<Session>,
     val programs: List<Program>,
@@ -39,7 +44,7 @@ class Workspace(
             for ((path, text) in files.entries.sortedBy { it.key }) {
                 val base = path.substringAfterLast('/')
                 when {
-                    !path.endsWith(".md") -> {}
+                    !path.endsWith(".md") || isIgnoredPath(path) -> {}
                     path.startsWith("logs/") -> parseLog(text, path).let { sessions += it.value; diags += it.diagnostics }
                     path.startsWith("programs/") && isIgnored(text) -> {}
                     path.startsWith("programs/") -> parseProgram(text, path).let { programs += it.value; diags += it.diagnostics }

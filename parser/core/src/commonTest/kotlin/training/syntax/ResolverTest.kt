@@ -36,6 +36,19 @@ class ResolverTest {
     private fun NextSession.line(name: String) = lines.single { it.name == name }
     private fun ResolvedLoad?.kg() = (this as ResolvedLoad.Value).kg.single()
 
+    @Test fun ignoreFolderIsSkipped() {
+        val ws = Workspace.load(mapOf(
+            "programs/ignore/old.md" to "---\nprogram: Old\n---\n### A\nA. Squat @ ???\n",
+            "programs/Ignore/sub/older.md" to "### A\nA. Squat @100 3x5\n",
+            "programs/now.md" to "---\nprogram: Now\n---\n### A\nA. Squat @100 3x5\n",
+            "logs/ignore/2026-01-01.md" to "# 2026-01-01 A\nA. Squat @100 3x5 [5]\n",
+            "logs/ignored-name.md" to "# 2026-01-02 A\nA. Squat @100 3x5 [5]\n",
+        ))
+        assertEquals(listOf("Now"), ws.programs.map { it.name })
+        assertEquals(listOf(Day(2026, 1, 2)), ws.sessions.map { it.date }, "only a folder named ignore counts, not a file name")
+        assertTrue(ws.diagnostics.isEmpty())
+    }
+
     @Test fun ignoredProgramIsSkipped() {
         val ws = Workspace.load(mapOf(
             "programs/draft.md" to "---\nprogram: Draft\nignore: true\n---\n### A\nA. Squat @ bad syntax ???\n",

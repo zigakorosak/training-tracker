@@ -17,6 +17,8 @@ training/
   generated/     combined log with current state on top; rebuilt, parser ignores
 ```
 
+A folder named `ignore` anywhere inside (`logs/ignore/`, `programs/ignore/old/`) is never read: a place for old programs, drafts and logs kept out of history. A single program can also be switched off with `ignore: true` in its preamble.
+
 ### Writing style
 
 Good practice for programs, logs and notes. The parser does not require either rule.
