@@ -79,7 +79,10 @@ sealed interface Screen {
     data object NeedPermission : Screen
     data object Loading : Screen
     data class Problem(val message: String) : Screen
-    data class Home(val programs: List<ProgramCard>, val message: String? = null) : Screen
+    data class Home(val programs: List<ProgramCard>, val message: String? = null, val progress: ProgressSummary? = null) : Screen
+
+    /** History and progress: the exercise list and weekly volume, or one exercise when [exercise] is set. */
+    data class History(val ws: Workspace, val exercise: String? = null, val tab: Int = 0) : Screen
     data class Session(
         val next: NextSession,
         val lines: List<LineState>,
@@ -180,9 +183,22 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                 }.getOrNull()
             }
             val current = prefs.program ?: pickProgram(ws)?.file
-            _screen.value = Screen.Home(cards.sortedByDescending { it.file == current }, message)
+            _screen.value = Screen.Home(cards.sortedByDescending { it.file == current }, message, progressSummary(ws, date))
         }
     }
+
+    // ---- history ---------------------------------------------------------------------------------
+
+    fun openHistory() {
+        viewModelScope.launch {
+            val ws = workspace ?: readWorkspace() ?: return@launch
+            _screen.value = Screen.History(ws)
+        }
+    }
+
+    fun historyTab(tab: Int) { (_screen.value as? Screen.History)?.let { _screen.value = it.copy(tab = tab) } }
+    fun openExercise(name: String) { (_screen.value as? Screen.History)?.let { _screen.value = it.copy(exercise = name) } }
+    fun closeExercise() { (_screen.value as? Screen.History)?.let { _screen.value = it.copy(exercise = null) } }
 
     fun openProgram(file: String) {
         if (prefs.program != file) {
@@ -444,3 +460,14 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
 /** A rest written on a superset line that is not its last: the pause before the next exercise of the round. */
 fun innerRest(p: PrescribedLine) = p.source.settings.rest?.takeIf { it.seconds > 0 }
+
+/** The home screen's progress card: hard sets this week (Monday on) and the most recent exercises. */
+data class ProgressSummary(val weekSets: Int, val recent: List<String>)
+
+fun progressSummary(ws: Workspace, today: Day): ProgressSummary? {
+    val recent = loggedExercises(ws)
+    if (recent.isEmpty()) return null
+    val week = weeklyVolume(ws).lastOrNull { it.week == today.weekStart() }
+    val sets = week?.let { it.sets.values.sum() + it.untagged.values.sum() } ?: 0
+    return ProgressSummary(sets, recent.take(4).map { it.first })
+}

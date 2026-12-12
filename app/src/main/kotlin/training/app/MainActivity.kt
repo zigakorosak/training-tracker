@@ -46,7 +46,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // back from the permission screen or the folder picker; a session in progress is left alone
-        if (vm.screen.value !is Screen.Session) vm.start()
+        // back from the permission screen or the folder picker; a session or the history view is left alone
+        if (vm.screen.value !is Screen.Session && vm.screen.value !is Screen.History) vm.start()
     }
 }

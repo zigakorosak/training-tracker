@@ -62,19 +62,37 @@ private fun finishBlock(entries: List<Entry>, r: Reporter): List<Entry> {
     }
 }
 
+/**
+ * A log may start with a preamble like a program's. `nocount: true` marks every session in the file as
+ * not counted (starting weights, old training typed in from memory); `ignore: true` skips the file.
+ */
+private fun logPreamble(all: List<String>, r: Reporter): Pair<Int, Boolean> {
+    if (all.firstOrNull()?.trim() != "---") return 0 to false
+    val end = all.drop(1).indexOfFirst { it.trim() == "---" }
+    if (end < 0) { r.error(1, "preamble has no closing ---"); return 0 to false }
+    val pre = parseYaml(all.subList(1, end + 1), 2, r)
+    val noCount = (pre["nocount"] as? String)?.lowercase() in setOf("true", "yes")
+    return end + 2 to noCount
+}
+
 fun parseLog(text: String, file: String): Parsed<List<Session>> {
     val r = Reporter(file)
+    val all = lines(text)
+    val (start, fileNoCount) = logPreamble(all, r)
     val sessions = mutableListOf<Session>()
     var header: Session? = null
     val entries = mutableListOf<Entry>()
     fun close() {
-        header?.let { sessions += it.copy(entries = finishBlock(entries.toList(), r)) }
+        header?.let { h ->
+            val settings = if (fileNoCount) h.settings.copy(noCount = true) else h.settings
+            sessions += h.copy(settings = settings, entries = finishBlock(entries.toList(), r))
+        }
         entries.clear()
     }
-    lines(text).forEachIndexed { idx, rawLine ->
+    all.forEachIndexed { idx, rawLine ->
         val n = idx + 1
         val t = rawLine.trim()
-        if (t.isEmpty()) return@forEachIndexed
+        if (t.isEmpty() || idx < start) return@forEachIndexed
         if (isHeading(t, 1)) {
             close()
             header = parseSessionHeader(t.substring(2).trim(), n, file, r)
@@ -101,7 +119,7 @@ private fun parseSessionHeader(text: String, n: Int, file: String, r: Reporter):
 }
 
 /**
- * `ignore: true` (or `yes`) in a program's preamble: the whole file is skipped, as if it were not there
+ * `ignore: true` (or `yes`) in a program's or log's preamble: the whole file is skipped, as if it were not there
  * (spec: Program preamble). Read before parsing, so an unfinished program's errors don't show either.
  */
 fun isIgnored(text: String): Boolean {

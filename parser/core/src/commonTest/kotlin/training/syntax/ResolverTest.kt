@@ -331,4 +331,25 @@ class ResolverTest {
         val ws = Workspace.load(mapOf("logs/l.md" to "# 2026-01-01\n!alias Back squat = sq\n# 2026-01-02\n!alias Back squat"))
         assertEquals("sq", ws.canonical("sq"))
     }
+
+    @Test fun nocountSetsWeightsButNotVolumeOrPosition() {
+        val p = "---\nrotation: [A, B]\njump: 2.5\n---\n### A\nA. Bench @ 3x8 #chest\n### B\nA. Squat @ 3x5 #quads"
+        val seed = "---\nnocount: true\n---\n# 2026-01-04 A\nA. Bench @80\n\nA. Squat @100 3x5 [@100 5,5,5]"
+        val log = "# 2026-01-06\nCurl @20 3x10 nocount #biceps [@20 10,10,10]\n\nRow @60 3x10 #back [@60 10,10,10]"
+        val ws = Workspace.load(mapOf("programs/p.md" to p, "logs/seed.md" to seed, "logs/l.md" to log))
+        assertEquals(emptyList(), ws.diagnostics)
+        val n = Resolver(ws, ws.programs.single()).next(Day.parse("2026-02-01")!!)
+        assertEquals("A", n.position.session, "a nocount session never moves the program on")
+        assertEquals(80.0, n.line("Bench").load.kg(), "nocount @80 = start at 80")
+        assertEquals(listOf(mapOf("back" to 3)), weeklyVolume(ws).map { it.sets })
+        val squat = history(ws, "Squat").single()
+        assertFalse(squat.counted)
+        assertNull(squat.best)
+        assertEquals(listOf("Row", "Curl", "Squat", "Bench"), loggedExercises(ws).map { it.first })
+    }
+
+    @Test fun nocountNotOnProgramHeadings() {
+        val d = parseProgram("### A nocount\nA. Bench @60 3x8", "p.md").diagnostics.map { it.message }
+        assertTrue(d.any { "nocount goes on" in it }, d.toString())
+    }
 }

@@ -116,6 +116,11 @@ data class Settings(
     val values: Map<String, String> = emptyMap(),
     /** `nodeload`: keeps full dose and normal progression in a deload. */
     val noDeload: Boolean = false,
+    /**
+     * `nocount` (log line, log date header or log preamble): sets the working weight but is not training:
+     * no volume, no best sets, never moves a program on (spec: Not counted).
+     */
+    val noCount: Boolean = false,
 )
 
 data class ExerciseLine(

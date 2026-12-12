@@ -106,13 +106,13 @@ fun AppTheme(content: @Composable () -> Unit) {
 
 // ---- outlines --------------------------------------------------------------------------------------
 
-private val hairline = 1.dp
+internal val hairline = 1.dp
 
 @Composable
-private fun lineColor() = MaterialTheme.colorScheme.outlineVariant
+internal fun lineColor() = MaterialTheme.colorScheme.outlineVariant
 
 @Composable
-private fun outlinedCardColors() = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background)
+internal fun outlinedCardColors() = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background)
 
 // ---- app shell ------------------------------------------------------------------------------------
 
@@ -140,6 +140,7 @@ fun App(vm: SessionViewModel, onPickFolder: () -> Unit, onGrantFiles: () -> Unit
                     is Screen.Problem -> Message(s.message, "Pick another folder", onPickFolder)
                     is Screen.Home -> HomeScreen(vm, s, onPickFolder)
                     is Screen.Session -> SessionScreen(vm, s, onPickFolder)
+                    is Screen.History -> HistoryScreen(vm, s)
                 }
             }
         }
@@ -192,7 +193,7 @@ private fun Message(text: String, button: String, onClick: () -> Unit) {
 
 // ---- formatting: the app shows values, never the log syntax ---------------------------------------
 
-private fun Day.pretty(): String {
+internal fun Day.pretty(): String {
     val d = LocalDate.of(year, month, day)
     val today = LocalDate.now()
     return when (val days = ChronoUnit.DAYS.between(d, today)) {
@@ -204,7 +205,7 @@ private fun Day.pretty(): String {
     }
 }
 
-private fun loadText(l: Load): String = when (l) {
+internal fun loadText(l: Load): String = when (l) {
     is Load.Fixed -> l.values.distinct().joinToString(" / ") { fmtNum(it) } + " kg"
     is Load.Bodyweight -> "BW" + (if (l.offset > 0) " + ${fmtNum(l.offset)} kg" else if (l.offset < 0) " − ${fmtNum(-l.offset)} kg" else "")
     is Load.Percent -> "${fmtNum(l.percent)}%"
@@ -212,12 +213,12 @@ private fun loadText(l: Load): String = when (l) {
     else -> ""
 }
 
-private fun durationText(seconds: Double): String {
+internal fun durationText(seconds: Double): String {
     val s = seconds.toInt()
     return if (s >= 60) "%d:%02d".format(s / 60, s % 60) else "${s}s"
 }
 
-private fun setText(v: SetResult): String = when (v) {
+internal fun setText(v: SetResult): String = when (v) {
     SetResult.Missed -> "–"
     is SetResult.Timed -> durationText(v.seconds)
     is SetResult.Distance -> "${fmtNum(v.metres)} m"
@@ -225,7 +226,7 @@ private fun setText(v: SetResult): String = when (v) {
 }
 
 /** "150 kg  ×  5 · 5 · 5" */
-private fun resultText(r: Result): String {
+internal fun resultText(r: Result): String {
     val loads = r.loads.map(::loadText).filter { it.isNotEmpty() }.distinct()
     val sets = r.sets.joinToString(" · ") { setText(it) }
     return (if (loads.isEmpty()) "" else loads.joinToString(" → ") + "  ×  ") + sets
@@ -298,6 +299,7 @@ private fun HomeScreen(vm: SessionViewModel, s: Screen.Home, onPickFolder: () ->
                 actions = {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Menu") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("History and progress") }, onClick = { menu = false; vm.openHistory() })
                         DropdownMenuItem(text = { Text("Pick another folder") }, onClick = { menu = false; onPickFolder() })
                     }
                 },
@@ -327,6 +329,7 @@ private fun HomeScreen(vm: SessionViewModel, s: Screen.Home, onPickFolder: () ->
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(s.programs, key = { it.file }) { c -> ProgramItem(c) { vm.openProgram(c.file) } }
+                s.progress?.let { p -> item(key = "progress") { ProgressItem(p) { vm.openHistory() } } }
             }
         }
     }
@@ -379,7 +382,7 @@ private fun ProgramItem(c: ProgramCard, onOpen: () -> Unit) {
 
 /** Outlined label; [color] tints text and outline (muted by default). */
 @Composable
-private fun Pill(text: String, color: Color = Color.Unspecified, modifier: Modifier = Modifier) {
+internal fun Pill(text: String, color: Color = Color.Unspecified, modifier: Modifier = Modifier) {
     val c = if (color == Color.Unspecified) MaterialTheme.colorScheme.onSurfaceVariant else color
     val border = if (color == Color.Unspecified) lineColor() else c.copy(alpha = 0.6f)
     Surface(color = Color.Transparent, contentColor = c, shape = CircleShape, border = BorderStroke(hairline, border), modifier = modifier) {
@@ -843,7 +846,7 @@ private fun FocusPage(vm: SessionViewModel, s: Screen.Session, tick: (Int, Int) 
         }
         p.last?.line?.result?.let { r ->
             Text(
-                "Last ${p.last!!.date.pretty()}:  ${resultText(r)}",
+                "Last ${p.last!!.date.pretty()}:  ${resultText(r)}" + if (p.last!!.counted) "" else " (not counted)",
                 style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.padding(top = 8.dp),
             )
         }
@@ -1015,7 +1018,7 @@ private fun LineCard(vm: SessionViewModel, s: Screen.Session, i: Int, p: Prescri
             p.last?.let { last ->
                 last.line.result?.let { r ->
                     Text(
-                        "Last ${last.date.pretty()}:  ${resultText(r)}",
+                        "Last ${last.date.pretty()}:  ${resultText(r)}" + if (last.counted) "" else " (not counted)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 8.dp),

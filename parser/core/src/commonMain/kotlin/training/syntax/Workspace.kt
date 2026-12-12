@@ -57,6 +57,7 @@ class Workspace(
                 val base = path.substringAfterLast('/')
                 when {
                     !path.endsWith(".md") || isIgnoredPath(path) -> {}
+                    path.startsWith("logs/") && isIgnored(text) -> {}
                     path.startsWith("logs/") -> parseLog(text, path).let { sessions += it.value; diags += it.diagnostics }
                     path.startsWith("programs/") && isIgnored(text) -> {}
                     path.startsWith("programs/") -> parseProgram(text, path).let { programs += it.value; diags += it.diagnostics }

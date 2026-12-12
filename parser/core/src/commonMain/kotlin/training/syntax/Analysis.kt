@@ -49,6 +49,7 @@ fun weeklyVolume(ws: Workspace): List<WeekVolume> {
         if (ex.tags.isNotEmpty() && ex.result?.substitute == null) {
             sticky[k] = if (ex.tags == listOf("none")) emptyList() else ex.tags
         }
+        if (!counts(s, ex)) continue
         val n = setsDone(ex)
         if (n == 0) continue
         val tags = sticky[k] ?: programTags[k]
@@ -64,15 +65,43 @@ data class SetPoint(val load: Double, val reps: Int) {
     val e1rm: Double get() = if (reps <= 1) load else load * (1 + reps / 30.0)
 }
 
-data class HistoryRow(val date: Day, val session: Session, val line: ExerciseLine, val best: SetPoint?)
+/** False for a `nocount` line or session: it sets working weights but is not training (spec: Not counted). */
+fun counts(s: Session, ex: ExerciseLine) = !s.settings.noCount && !ex.settings.noCount
 
-/** Every logged line for one exercise (aliases applied), with its best set by estimated 1RM. */
+/** [best] is null on rows that are not [counted]: they never make a best set or an estimated 1RM. */
+data class HistoryRow(val date: Day, val session: Session, val line: ExerciseLine, val best: SetPoint?, val counted: Boolean = true)
+
+/**
+ * Every logged line for one exercise (aliases applied), with its best set by estimated 1RM.
+ * A `nocount` line with a plain load and no result (`Bench press @80 nocount`) stands for "start here":
+ * it gets a held result at that load, so the next session repeats it.
+ */
 fun history(ws: Workspace, exercise: String): List<HistoryRow> {
     val k = ws.key(exercise)
     return ws.sessions.flatMap { s ->
-        s.exercises.filter { ws.key(it.result?.substitute ?: it.name) == k && it.result != null }
-            .map { HistoryRow(s.date, s, it, bestSet(ws, s.date, it)) }
+        s.exercises.filter { ws.key(it.result?.substitute ?: it.name) == k }.mapNotNull { ex ->
+            val counted = counts(s, ex)
+            val line = when {
+                ex.result != null -> ex
+                !counted && (ex.load is Load.Fixed || ex.load is Load.Bodyweight) ->
+                    ex.copy(result = Result(null, listOf(ex.load!!), emptyList(), emptyList(), hold = true, position = null, tags = emptyList(), note = null))
+                else -> return@mapNotNull null
+            }
+            HistoryRow(s.date, s, line, if (counted) bestSet(ws, s.date, line) else null, counted)
+        }
     }
+}
+
+/** Every exercise with a logged line (canonical names), most recently done first. */
+fun loggedExercises(ws: Workspace): List<Pair<String, Day>> {
+    val last = linkedMapOf<String, Pair<String, Day>>()
+    for (s in ws.sessions) for (ex in s.exercises) {
+        if (ex.result == null && counts(s, ex)) continue
+        val name = ws.canonical(ex.result?.substitute ?: ex.name)
+        last.remove(name.lowercase()) // re-insert, so the same day keeps log order
+        last[name.lowercase()] = name to s.date
+    }
+    return last.values.reversed().sortedByDescending { it.second.epochDay }
 }
 
 /** Absolute load for each logged set; bodyweight loads use the body log. */
