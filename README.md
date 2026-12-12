@@ -14,8 +14,10 @@ A log line is the program line (exercise, load, sets × reps, settings, muscle t
 
 ```
 docs/syntax-spec-v0.md   the syntax: programs, logs, body measurements
+docs/ios-notes.md        iPhone plan and research (deferred)
 parser/                  Kotlin Multiplatform parser + desktop CLI
 app/                     Android app (Jetpack Compose) for logging sessions
+obsidian/                Obsidian plugin: next session, log template, history, volume (desktop and mobile)
 examples/                made-up data folder: two programs, two weeks of logs, a body log
 ```
 
@@ -52,6 +54,7 @@ cli/build/install/trening/bin/trening --dir ../examples next --program Maintenan
 - Parser v0 reads every construct the examples use and reports problems as `file:line` diagnostics; analysis gives weekly sets per muscle and per-exercise history with estimated 1RM.
 - Next-session resolver: rotation and meso/micro position, double progression, rep stages, steps, hold, waves, percentage loads from maxes and training max, bodyweight loads, jump lookup; a writer turns the finished session into a log with the settings that applied.
 - Deloads: a default profile (half the sets, same weights), scheduled with `x/x/x/d` meso patterns or taken on demand; they never move progression.
+- Obsidian plugin v0.1: next session, today's log to fill in, history, weekly volume, problems (see `obsidian/README.md`).
 - Android app v0.1: next session, set-by-set logging with increase/hold, background rest timer, crash-safe drafts, writes the log file (see `app/README.md`).
 - Not done: program chaining, floating timer bubble, widget, an Obsidian plugin.
 

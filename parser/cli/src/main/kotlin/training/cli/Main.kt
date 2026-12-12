@@ -1,7 +1,6 @@
 package training.cli
 
 import training.syntax.*
-import training.syntax.Target as SetTarget
 import java.io.File
 import kotlin.system.exitProcess
 
@@ -78,7 +77,7 @@ private fun printNext(ws: Workspace, args: List<String>) {
             is ResolvedLoad.Choose -> "@?  (${l.why})"
             null -> ""
         }
-        val sets = p.sets?.let { s -> (s.count?.toString() ?: "?") + "x" + s.targets.joinToString(",") { describe(it) } } ?: ""
+        val sets = setsText(p.sets)
         val group = p.source.group?.let { "$it. " } ?: ""
         val extra = buildList {
             val every = p.source.settings.every
@@ -97,17 +96,6 @@ private fun printNext(ws: Workspace, args: List<String>) {
         println("\n--- log ---")
         print(renderSession(next, next.lines.map { templateResult(it) }))
     }
-}
-
-private fun describe(t: SetTarget): String = when (t) {
-    is SetTarget.Reps -> t.reps.toString() + (t.rpeCap?.let { "rpe${fmtNum(it)}" } ?: "")
-    is SetTarget.Stages -> "${t.low}-${t.high}"
-    is SetTarget.Complex -> t.parts.joinToString("+")
-    is SetTarget.Timed -> fmtDuration(Duration(t.seconds))
-    is SetTarget.Distance -> "${fmtNum(t.metres)}m"
-    is SetTarget.RpeTarget -> "rpe${fmtNum(t.rpe)}"
-    is SetTarget.Myo -> "myo${t.target}"
-    SetTarget.Max -> "max"
 }
 
 private fun check(ws: Workspace): Int {

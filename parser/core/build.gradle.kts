@@ -8,6 +8,15 @@ kotlin {
         // bytecode the Android app can use as well
         compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
     }
+    // JavaScript for the Obsidian plugin (../../obsidian): an ES module library with an exported API in jsMain.
+    js {
+        outputModuleName = "training-core"
+        nodejs()
+        binaries.library()
+        useEsModules()
+        generateTypeScriptDefinitions()
+        compilerOptions { target.set("es2015") }
+    }
     sourceSets {
         commonTest.dependencies { implementation(kotlin("test")) }
     }

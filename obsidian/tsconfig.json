@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES2018",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noEmit": true,
+    "lib": ["DOM", "ES2020"],
+    "skipLibCheck": true,
+    "paths": {
+      "training-core": ["../parser/core/build/dist/js/productionLibrary/training-core.d.mts"]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}

@@ -1,0 +1,9 @@
+{
+  "id": "training-tracker",
+  "name": "Training",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "Next session, logging, history and weekly volume for plain-text training logs (the Training app's syntax).",
+  "author": "Training tracker",
+  "isDesktopOnly": false
+}

@@ -14,7 +14,7 @@ data class Day(val year: Int, val month: Int, val day: Int) : Comparable<Day> {
         }
 
     /** 1 = Monday … 7 = Sunday. */
-    val dayOfWeek: Int get() = (Math.floorMod(epochDay + 3, 7L) + 1).toInt()
+    val dayOfWeek: Int get() = ((epochDay + 3).mod(7L) + 1).toInt()
 
     fun plusDays(n: Long) = fromEpochDay(epochDay + n)
 

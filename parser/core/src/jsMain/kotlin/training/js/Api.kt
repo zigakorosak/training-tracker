@@ -1,0 +1,150 @@
+@file:OptIn(ExperimentalJsExport::class)
+@file:JsExport
+
+package training.js
+
+import training.syntax.*
+
+// The API the Obsidian plugin uses (tracker/obsidian). Plain classes of strings, numbers and arrays,
+// so the TypeScript side needs no Kotlin types. Numbers only: nothing here labels a lift as stalled.
+
+class Problem(val file: String, val line: Int, val error: Boolean, val message: String)
+
+class ProgramInfo(val file: String, val name: String)
+
+class LineView(
+    val group: String,
+    val name: String,
+    val sets: String,
+    /** "82.5 kg", "?" when the app would ask, "" when the line has no load. */
+    val load: String,
+    /** Where the load came from ("+2.5 from 80") or why it is open ("first time: pick a weight"). */
+    val how: String,
+    /** Rest or clock, mini-set rest, stage, step. */
+    val details: Array<String>,
+    /** "13 Jan: [@80 8,8,7]", or "" with no history. */
+    val last: String,
+    val alternatives: Array<String>,
+    val notes: Array<String>,
+)
+
+class NextView(
+    val program: String,
+    val session: String,
+    val meso: Int,
+    val micro: Int,
+    val deload: Boolean,
+    val date: String,
+    val notes: Array<String>,
+    val lines: Array<LineView>,
+    /** The session as a log block to fill in, as the app would write it before results. */
+    val logText: String,
+)
+
+class ExerciseInfo(val name: String, val last: String, val sessions: Int, val bestE1rm: Double)
+
+class HistoryItem(val date: String, val result: String, val best: String, val e1rm: Double, val counted: Boolean)
+
+class VolumeView(val weeks: Array<String>, val tags: Array<String>, /** tags x weeks, row by row */ val counts: Array<IntArray>, val untagged: Array<String>)
+
+/** Everything in a data folder. [paths] are relative to it (`logs/2026-01-05.md`); [texts] are the file contents. */
+class TrainingData(paths: Array<String>, texts: Array<String>) {
+    private val ws = Workspace.load(paths.indices.associate { paths[it] to texts[it] })
+
+    val problems: Array<Problem> = ws.diagnostics.map { Problem(it.file, it.line, it.severity == Severity.ERROR, it.message) }.toTypedArray()
+
+    val summary: String = "${ws.sessions.size} sessions, ${ws.programs.size} programs, ${ws.body.size} body entries"
+
+    fun programs(): Array<ProgramInfo> = ws.programs.map { ProgramInfo(it.file, it.name) }.toTypedArray()
+
+    /** The program to show first: the one whose session was logged last, else the first. */
+    fun defaultProgram(): String? {
+        val last = ws.sessions.lastOrNull { s -> s.name != null && ws.programs.any { p -> p.mesos.any { m -> m.sessions.any { it.name.equals(s.name, true) } } } }?.name
+        return (ws.programs.firstOrNull { p -> p.mesos.any { m -> m.sessions.any { it.name.equals(last, true) } } } ?: ws.programs.firstOrNull())?.file
+    }
+
+    /** Next session of [programFile] on [date] (YYYY-MM-DD); null for an unknown program or date. */
+    fun next(programFile: String, date: String): NextView? {
+        val program = ws.programs.firstOrNull { it.file == programFile } ?: return null
+        val day = Day.parse(date) ?: return null
+        val n = Resolver(ws, program).next(day)
+        val lines = n.lines.map { p ->
+            val (load, how) = when (val l = p.load) {
+                is ResolvedLoad.Value -> l.kg.joinToString(" / ") { fmtNum(it) } + " kg" to l.how
+                is ResolvedLoad.Choose -> "?" to l.why
+                null -> "" to ""
+            }
+            val details = buildList {
+                val every = p.source.settings.every
+                add(if (every != null) "every ${fmtDuration(every)}" else "rest ${fmtDuration(p.rest)}")
+                p.source.settings.cap?.let { add("cap ${fmtDuration(it)}") }
+                p.miniRest?.let { add("mini-sets ${fmtDuration(it)}") }
+                p.stage?.let { add("stage $it") }
+                p.stepPosition?.let { add("step $it") }
+                p.source.settings.tempo?.let { add("tempo $it") }
+            }
+            LineView(
+                group = p.source.group?.toString() ?: "",
+                name = p.name,
+                sets = setsText(p.sets),
+                load = load,
+                how = how,
+                details = details.toTypedArray(),
+                last = p.last?.let { r -> "${r.date}: " + (r.line.result?.let(::renderResult) ?: "") + if (r.counted) "" else " (not counted)" } ?: "",
+                alternatives = p.alternatives.map { a -> a.name + ((a.load as? ResolvedLoad.Value)?.let { " " + fmtNum(it.kg.first()) + " kg" } ?: "") }.toTypedArray(),
+                notes = p.notes.toTypedArray(),
+            )
+        }
+        return NextView(
+            program = program.name,
+            session = n.position.session,
+            meso = n.position.meso,
+            micro = n.position.micro,
+            deload = n.deload,
+            date = date,
+            notes = n.notes.toTypedArray(),
+            lines = lines.toTypedArray(),
+            logText = renderSession(n, n.lines.map { templateResult(it) }),
+        )
+    }
+
+    fun exercises(): Array<ExerciseInfo> = loggedExercises(ws).map { (name, last) ->
+        val rows = history(ws, name).filter { it.counted }
+        ExerciseInfo(name, last.toString(), rows.size, rows.mapNotNull { it.best?.e1rm }.maxOrNull() ?: 0.0)
+    }.toTypedArray()
+
+    /** Every logged line of one exercise, oldest first. */
+    fun history(name: String): Array<HistoryItem> = history(ws, name).map { r ->
+        HistoryItem(
+            date = r.date.toString(),
+            result = r.line.result?.let(::renderResult) ?: "",
+            best = r.best?.let { "${fmtNum(it.load)} kg x ${it.reps}" } ?: "",
+            e1rm = r.best?.e1rm ?: 0.0,
+            counted = r.counted,
+        )
+    }.toTypedArray()
+
+    fun canonical(name: String): String = ws.canonical(name)
+
+    /** Hard sets per muscle tag for [weeks] weeks ending with the week of [endDate] (weeks start on Monday). */
+    fun volume(endDate: String, weeks: Int): VolumeView {
+        val end = (Day.parse(endDate) ?: return VolumeView(emptyArray(), emptyArray(), emptyArray(), emptyArray())).weekStart()
+        val all = weeklyVolume(ws).associateBy { it.week }
+        val days = (weeks - 1 downTo 0).map { end.plusDays(-7L * it) }
+        val tags = days.flatMap { all[it]?.sets?.keys ?: emptySet() }.toSet()
+            .map { t -> t to days.map { all[it]?.sets?.get(t) ?: 0 } }
+            .sortedWith(compareByDescending<Pair<String, List<Int>>> { it.second.last() }.thenByDescending { it.second.sum() })
+        val untagged = days.flatMap { all[it]?.untagged?.entries ?: emptySet() }
+            .groupBy({ it.key }, { it.value }).mapValues { it.value.sum() }.entries.sortedByDescending { it.value }
+            .map { "${it.key} (${it.value})" }
+        return VolumeView(
+            days.map { it.toString() }.toTypedArray(),
+            tags.map { it.first }.toTypedArray(),
+            tags.map { it.second.toIntArray() }.toTypedArray(),
+            untagged.toTypedArray(),
+        )
+    }
+
+    /** The last week with any logged sets (YYYY-MM-DD of its Monday), or null. */
+    fun lastVolumeWeek(): String? = weeklyVolume(ws).lastOrNull()?.week?.toString()
+}

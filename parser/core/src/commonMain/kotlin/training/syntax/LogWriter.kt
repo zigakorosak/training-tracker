@@ -65,7 +65,7 @@ fun resolvedLineText(p: PrescribedLine, done: Boolean = true): String {
     p.miniRest?.let { rest ->
         val myo = p.source.sets?.targets?.firstOrNull() as? Target.Myo
         if (myo != null && myo.miniRest == null) {
-            body = body.replace(Regex("""(?i)\b(\d*x)myo(\d+)(?!\()"""), "$1myo$2(r${fmtDuration(rest)})")
+            body = body.replace(Regex("""\b(\d*x)myo(\d+)(?!\()""", RegexOption.IGNORE_CASE), "$1myo$2(r${fmtDuration(rest)})")
         }
     }
     if (p.progressed && p.jump != null && p.source.settings.jump == null) body += " j${fmtNum(p.jump)}"
@@ -117,3 +117,19 @@ fun templateResult(p: PrescribedLine): Result? {
     }
     return Result(null, loads, emptyList(), emptyList(), false, null, emptyList(), null)
 }
+
+/** A set target in short text, as the CLI and the Obsidian plugin show it: `8`, `8-12`, `myo12`, `max`. */
+fun describeTarget(t: Target): String = when (t) {
+    is Target.Reps -> t.reps.toString() + (t.rpeCap?.let { "rpe${fmtNum(it)}" } ?: "")
+    is Target.Stages -> "${t.low}-${t.high}"
+    is Target.Complex -> t.parts.joinToString("+")
+    is Target.Timed -> fmtDuration(Duration(t.seconds))
+    is Target.Distance -> "${fmtNum(t.metres)}m"
+    is Target.RpeTarget -> "rpe${fmtNum(t.rpe)}"
+    is Target.Myo -> "myo${t.target}"
+    Target.Max -> "max"
+}
+
+/** `3x8-12`, `?x10`: set count and targets. */
+fun setsText(s: SetSpec?): String = s?.let { (it.count?.toString() ?: "?") + "x" + it.targets.joinToString(",") { t -> describeTarget(t) } } ?: ""
+
