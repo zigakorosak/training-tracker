@@ -116,7 +116,7 @@ A. Curl @14 3x8
 - A letter reappearing after a different group is a parse error.
 - Each line inherits structural values from the line above: set count (`Nx`/`?x`), `e`, `cap`. Load, reps, tempo, jump, progression and rest are not inherited.
 - `x8` means inherited set count, 8 reps.
-- Rest on a line is rest after that exercise's set; rest after a round comes from the last line.
+- Rest on a line is rest after that exercise's set: on an earlier line of a superset it is the pause before the next exercise (`A. Bench r30s` then `A. Row`: 30 s, then row), and with no `r` there you go straight on (default rests do not apply there); rest after a round comes from the last line.
 
 ### Alternatives
 

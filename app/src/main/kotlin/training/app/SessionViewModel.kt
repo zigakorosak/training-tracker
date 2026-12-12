@@ -305,8 +305,9 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     fun setNote(line: Int, note: String) = updateLine(line) { it.copy(note = note) }
 
     /**
-     * Marks a set done (or not). Done starts the rest timer, except in a superset while a later line
-     * of it still has this round's set to do (A1 → A2 without rest; the rest comes after the last one).
+     * Marks a set done (or not). Done starts the rest timer. In a superset, while a later line still has
+     * this round's set to do, only a rest written on this line counts (`A. Bench r30s` = 30 s before the
+     * next exercise); with none, go straight on. The round's rest comes after its last line.
      */
     fun toggleDone(line: Int, set: Int) {
         val s = _screen.value as? Screen.Session ?: return
@@ -320,7 +321,10 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         val every = p.source.settings.every
         when {
             every != null -> startTimer(every.seconds.toLong(), "${p.name}: next set on the clock")
-            partnerPending -> {}
+            partnerPending -> innerRest(p)?.let { r ->
+                val nextName = s.next.lines[block.first { j -> j > line && s.lines[j].sets.getOrNull(set)?.done == false }].name
+                startTimer(r.seconds.toLong(), "Rest, then $nextName")
+            }
             p.rest.seconds > 0 -> startTimer(p.rest.seconds.toLong(), "Rest after ${p.name}")
         }
     }
@@ -437,3 +441,6 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 }
+
+/** A rest written on a superset line that is not its last: the pause before the next exercise of the round. */
+fun innerRest(p: PrescribedLine) = p.source.settings.rest?.takeIf { it.seconds > 0 }

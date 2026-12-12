@@ -70,6 +70,7 @@ import training.app.SetEntry
 import training.app.Step
 import training.app.blocks
 import training.app.focusSteps
+import training.app.innerRest
 import training.app.Updater
 import training.syntax.*
 import java.time.LocalDate
@@ -867,7 +868,8 @@ private fun FocusPage(vm: SessionViewModel, s: Screen.Session, tick: (Int, Int) 
         val every = p.source.settings.every
         val after = when {
             every != null -> "next set on the clock"
-            partner != null -> "then ${s.next.lines[partner].name}"
+            partner != null -> innerRest(p)?.let { "rest ${durationText(it.seconds.toDouble())}, then ${s.next.lines[partner].name}" }
+                ?: "then ${s.next.lines[partner].name}"
             p.rest.seconds > 0 -> "rest ${durationText(p.rest.seconds.toDouble())}"
             else -> null
         }
@@ -989,11 +991,12 @@ private fun LineCard(vm: SessionViewModel, s: Screen.Session, i: Int, p: Prescri
             // what to lift, rest, tempo
             val load = p.load
             val weight = weightText(p)
-            // in a superset the rest comes after its last line; the others go straight on
+            // in a superset the round's rest comes after its last line; the others go straight on
+            // unless they have their own r (rest before the next exercise)
             val block = blocks(s.next).first { i in it }
             val chips = listOfNotNull(
                 p.source.settings.every?.let { "Every ${durationText(it.seconds.toDouble())}" }
-                    ?: (if (i != block.last) "Then ${s.next.lines[i + 1].name}" else null)
+                    ?: (if (i != block.last) (innerRest(p)?.let { "Rest ${durationText(it.seconds.toDouble())}, then " } ?: "Then ") + s.next.lines[i + 1].name else null)
                     ?: p.rest.seconds.takeIf { it > 0 }?.let { "Rest ${durationText(it.toDouble())}" },
                 p.miniRest?.let { "Mini-sets ${durationText(it.seconds.toDouble())}" },
                 p.stage?.let { "Stage $it" },
