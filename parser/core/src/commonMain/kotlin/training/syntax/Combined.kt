@@ -19,23 +19,23 @@ const val RUN_GAP_DAYS = 28
  */
 fun programOf(ws: Workspace, s: Session): Program? {
     val name = s.name?.lowercase() ?: return null
-    val done = s.exercises.map { ws.key(it.result?.substitute ?: it.name) }.toSet()
+    val logged = s.exercises.map { ws.key(it.result?.substitute ?: it.name) }.toSet()
     return ws.programs.mapNotNull { p ->
         val r = Resolver(ws, p)
         val names = p.mesos.flatMap { m -> m.sessions.map { it.name } + r.rotation(m) }.map { it.lowercase() }
         if (name !in names) return@mapNotNull null
         val planned = p.mesos.flatMap { it.sessions }.flatMap { it.exercises }
             .flatMap { listOf(it) + it.alternatives }.map { ws.key(it.name) }.toSet()
-        val shared = done.count { it in planned }
-        if (done.isNotEmpty() && shared == 0) null else p to shared
+        val shared = logged.count { it in planned }
+        if (logged.isNotEmpty() && shared == 0) null else p to shared
     }.maxByOrNull { it.second }?.first
 }
 
-/** Runs of training, oldest first. Settings-only blocks and `nocount` sessions neither start nor break a run. */
+/** Runs of training, oldest first. Settings-only blocks, `nocount` sessions and logs never filled in neither start nor break a run. */
 fun programRuns(ws: Workspace): List<ProgramRun> {
     val runs = mutableListOf<ProgramRun>()
     for (s in ws.sessions) {
-        if (s.name == null || s.settings.noCount || s.exercises.isEmpty()) continue
+        if (s.name == null || s.settings.noCount || s.exercises.isEmpty() || !trained(s)) continue
         val p = programOf(ws, s)
         val label = p?.name ?: s.name
         val last = runs.lastOrNull()
@@ -61,9 +61,9 @@ fun combinedLog(ws: Workspace, files: Map<String, String>, from: Day, to: Day, t
     val out = StringBuilder()
     out.append("// generated on $today from logs/ -- edits here are lost when it is made again\n\n")
     out.append("# Combined log $from to $to\n\n")
-    val trained = sessions.filter { it.name != null && !it.settings.noCount }
-    val programs = trained.mapNotNull { programOf(ws, it)?.name }.distinct()
-    out.append("- Sessions: ${trained.size}")
+    val trainedSessions = sessions.filter { it.name != null && !it.settings.noCount && trained(it) }
+    val programs = trainedSessions.mapNotNull { programOf(ws, it)?.name }.distinct()
+    out.append("- Sessions: ${trainedSessions.size}")
     if (programs.isNotEmpty()) out.append(" (${programs.joinToString(", ")})")
     out.append("\n")
     state(ws, sessions, to).forEach { out.append(it).append('\n') }

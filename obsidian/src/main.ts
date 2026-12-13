@@ -17,9 +17,13 @@ interface Settings {
   program: string
   /** Fill-in form: a Log tab with weight and reps fields, so the [ ] need not be typed. On by default. */
   form: boolean
+  /** Fill-in form entries not saved yet, by `vault path:line`, so closing Obsidian does not lose them. */
+  drafts: Record<string, Draft>
 }
 
-const DEFAULTS: Settings = { folder: '', program: '', form: true }
+interface Draft { name: string, load: string, values: string[] }
+
+const DEFAULTS: Settings = { folder: '', program: '', form: true, drafts: {} }
 
 type Tab = 'next' | 'log' | 'history' | 'volume' | 'problems'
 
@@ -51,6 +55,9 @@ export default class TrainingPlugin extends Plugin {
   }
 
   async saveSettings() { await this.saveData(this.settings) }
+
+  /** Saves the settings (with form drafts) a moment after the last keystroke. */
+  saveSoon = debounce(() => this.saveSettings(), 1000, true)
 
   private base(): string { return this.settings.folder.trim() ? normalizePath(this.settings.folder.trim()) : '' }
 
@@ -191,7 +198,12 @@ class TrainingView extends ItemView {
   /** Fill-in form: the log file (vault path), the session (header line), and unsaved fields per line. */
   formFile: string | null = null
   private formSession: number | null = null
-  private drafts = new Map<string, { load: string, values: string[] }>()
+
+  /** The unsaved entry for a line; one left from an older version of the file (another exercise there now) is dropped. */
+  private draftOf(path: string, l: FormLineView): Draft | null {
+    const d = this.plugin.settings.drafts[`${path}:${l.line}`]
+    return d && d.name === l.name ? d : null
+  }
 
   constructor(leaf: WorkspaceLeaf, private plugin: TrainingPlugin) { super(leaf) }
 
@@ -302,18 +314,22 @@ class TrainingView extends ItemView {
     }
     const save = el.createEl('button', { text: 'Save', cls: 'mod-cta training-wide' })
     save.onclick = () => this.saveForm(file, s.lines)
-    el.createDiv({ text: 'Save writes what you entered into the [ ] of each line; lines and sets left empty stay as they are, like a log filled in by hand. An empty set between entered ones is saved as - (not done).', cls: 'training-muted training-small' })
+    el.createDiv({ text: 'Save writes what you did into the [ ] of each line: a set left empty is saved as not done (-). With nothing entered at all, the log stays as it is, a plan that does not count yet. Entries are kept until you save, even if Obsidian closes.', cls: 'training-muted training-small' })
   }
 
   private formLine(el: HTMLElement, path: string, l: FormLineView) {
     const key = `${path}:${l.line}`
-    const draft = () => this.drafts.get(key) ?? { load: l.load, values: Array.from(l.values) }
-    const update = (f: (d: { load: string, values: string[] }) => void) => { const d = draft(); f(d); this.drafts.set(key, d) }
+    const draft = (): Draft => this.draftOf(path, l) ?? { name: l.name, load: l.load, values: Array.from(l.values) }
+    const update = (f: (d: Draft) => void) => {
+      const d = draft(); f(d)
+      this.plugin.settings.drafts[key] = d
+      this.plugin.saveSoon()
+    }
     const top = el.createDiv('training-line-top')
     if (l.group) top.createSpan({ text: l.group, cls: 'training-group' })
     top.createSpan({ text: l.name, cls: 'training-name training-grow' })
     if (l.sets) top.createSpan({ text: l.sets, cls: 'training-muted' })
-    if (this.drafts.has(key)) top.createSpan({ text: 'unsaved', cls: 'training-pill' })
+    if (this.draftOf(path, l)) top.createSpan({ text: 'unsaved', cls: 'training-pill' })
 
     const row = el.createDiv('training-sets')
     if (l.weighted) {
@@ -348,23 +364,38 @@ class TrainingView extends ItemView {
     }
   }
 
+  /**
+   * Writes the session: every line gets what was entered, and a set left empty is a set not done. With nothing
+   * entered in the whole session the file is left alone, so a log that was only created stays a plan.
+   */
   private async saveForm(file: TFile, lines: FormLineView[]) {
+    const entries = lines.map((l) => {
+      const d = this.draftOf(file.path, l)
+      return { l, load: d ? d.load : l.load, values: d ? d.values : Array.from(l.values) }
+    })
+    const clear = async () => {
+      for (const l of lines) delete this.plugin.settings.drafts[`${file.path}:${l.line}`]
+      await this.plugin.saveSettings()
+    }
+    if (!entries.some((e) => e.values.some((v) => v.trim()))) {
+      await clear()
+      new Notice('Nothing entered: the log stays as it is')
+      await this.render()
+      return
+    }
     const text = await this.app.vault.read(file)
     const crlf = text.includes('\r\n')
     const all = text.split(/\r?\n/)
     let changed = 0
-    for (const l of lines) {
-      const key = `${file.path}:${l.line}`
-      const d = this.drafts.get(key)
-      if (!d) continue
-      const filled = fillLogLine(all[l.line - 1], d.load, d.values)
-      if (filled == null) { new Notice(`${l.name}: these values cannot be read; nothing was saved`); return }
-      all[l.line - 1] = filled
-      changed++
+    for (const e of entries) {
+      const raw = all[e.l.line - 1]
+      const filled = fillLogLine(raw, e.load, e.values)
+      if (filled == null) { new Notice(`${e.l.name}: these values cannot be read; nothing was saved`); return }
+      if (filled !== raw) { all[e.l.line - 1] = filled; changed++ }
     }
-    for (const l of lines) this.drafts.delete(`${file.path}:${l.line}`)
+    await clear()
     if (changed) await this.app.vault.modify(file, all.join(crlf ? '\r\n' : '\n'))
-    new Notice(changed ? `Saved ${changed} line${changed === 1 ? '' : 's'}` : 'Nothing entered: the log stays as written')
+    new Notice(changed ? 'Saved' : 'Already saved')
     await this.render()
   }
 

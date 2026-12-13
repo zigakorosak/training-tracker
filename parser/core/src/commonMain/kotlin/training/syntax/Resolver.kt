@@ -216,7 +216,7 @@ class Resolver(val ws: Workspace, val program: Program) {
         val notes = mutableListOf<String>()
         if (program.mesos.isEmpty()) return Position(1, 1, "") to listOf("program has no sessions")
         val names = program.mesos.flatMap { m -> rotation(m) }.map { it.lowercase() }.toSet()
-        val last = ws.sessions.lastOrNull { it.date <= before && !it.settings.noCount && it.name?.lowercase() in names }
+        val last = ws.sessions.lastOrNull { it.date <= before && !it.settings.noCount && it.name?.lowercase() in names && trained(it) }
         if (last == null) {
             val first = rotation(program.mesos[0]).firstOrNull() ?: ""
             notes += "no logged session from this program yet: starting at the beginning"

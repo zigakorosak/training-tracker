@@ -88,7 +88,7 @@ Working:
 - the parser and command line tool;
 - next-session progression with deloads;
 - the Android app (v0.9);
-- the Obsidian plugin (v0.3).
+- the Obsidian plugin (v0.4).
 
 Planned:
 - chaining one program into the next;

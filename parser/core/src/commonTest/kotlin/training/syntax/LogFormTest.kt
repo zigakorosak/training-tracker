@@ -31,9 +31,9 @@ class LogFormTest {
 
     @Test fun fillReplacesOnlyTheBracket() {
         val lines = log.lines()
-        assertEquals("A. Deadlift @ 3x5 r3min #back j2.5 [@155 5,5] // keep the bar close", fillLine(lines[1], "155", listOf("5", "5", "")))
+        assertEquals("A. Deadlift @ 3x5 r3min #back j2.5 [@155 5,5,-] // keep the bar close", fillLine(lines[1], "155", listOf("5", "5", "")))
         assertEquals("A. Deadlift @ 3x5 r3min #back j2.5 [@155 5,-,4] // keep the bar close", fillLine(lines[1], "155", listOf("5", "", "4")))
-        assertEquals("A. Deadlift @ 3x5 r3min #back j2.5 [@152.5] // keep the bar close", fillLine(lines[1], "152.5", listOf("", "", "")))
+        assertEquals("A. Deadlift @ 3x5 r3min #back j2.5 [@152.5 -,-,-] // keep the bar close", fillLine(lines[1], "152.5", listOf("", "", "")))
         assertEquals("C. Plank 3x45s [45s,45s,40s]", fillLine(lines[5], "", listOf("45s", "45s", "40s")))
         assertEquals("D. Pull-up @bw+10 ?x5 [@bw+10 5,5,4 hold #pain/elbow]", fillLine(lines[6], "bw+10", listOf("5", "5", "4")))
         assertNull(fillLine(lines[1], "155", listOf("five", "", "")))

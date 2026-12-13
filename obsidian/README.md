@@ -15,7 +15,10 @@ Open it with the dumbbell icon in the ribbon or the command **Open training view
 **Log** (the **Fill-in form** setting, on by default; turn it off to type the `[ ]` yourself):
 - A form for the log you are doing: today's log, the log open in the editor, or the newest one.
 - Each exercise gets a weight field and one field per set, with the target as a placeholder. The check button fills empty sets with their targets, and `+` adds a set to an open-ended line.
-- **Save** writes what you entered into the `[ ]` of each line and leaves the rest of the line as written. Lines and sets you leave empty stay as they are, so saving without entering anything leaves the same log you would have with the form off. An empty set between entered ones is saved as `-` (not done). Values that would not parse are refused, and nothing is saved.
+- **Save** writes what you did into the `[ ]` of each line and leaves the rest of the line as written. A set you leave empty is saved as not done (`-`), and a line with nothing entered is saved as skipped. Values that would not parse are refused, and nothing is saved.
+- With nothing entered at all, Save leaves the log as it is: a plan that does not count yet, the same as a log made with the form off and never filled in.
+- You can save partway through. Sets saved as not done come back as empty fields, so fill them in later and save again.
+- Entries are kept until you save, even if Obsidian closes.
 - **Create today's log** opens this form instead of the file (and the Log tab has the same button when there is no log yet).
 
 **History:**

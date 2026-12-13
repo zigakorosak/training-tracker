@@ -65,6 +65,18 @@ data class SetPoint(val load: Double, val reps: Int) {
     val e1rm: Double get() = if (reps <= 1) load else load * (1 + reps / 30.0)
 }
 
+/**
+ * A logged line was done when at least one set has a value. A bracket with only a load (`[@100]`, as a
+ * new log is written) or only sets not done (`[@100 -,-,-]`) is a plan or a skipped line: no history.
+ */
+fun done(ex: ExerciseLine) = ex.result?.sets?.any { it != SetResult.Missed } == true
+
+/**
+ * A session was trained unless it has exercise lines and none was done: a log created and never filled
+ * in is still a plan. A bare header (`# 2026-01-08 B`) still marks that session as done.
+ */
+fun trained(s: Session) = s.exercises.isEmpty() || s.exercises.any { done(it) }
+
 /** False for a `nocount` line or session: it sets working weights but is not training (spec: Not counted). */
 fun counts(s: Session, ex: ExerciseLine) = !s.settings.noCount && !ex.settings.noCount
 
@@ -82,9 +94,11 @@ fun history(ws: Workspace, exercise: String): List<HistoryRow> {
         s.exercises.filter { ws.key(it.result?.substitute ?: it.name) == k }.mapNotNull { ex ->
             val counted = counts(s, ex)
             val line = when {
-                ex.result != null -> ex
-                !counted && (ex.load is Load.Fixed || ex.load is Load.Bodyweight) ->
-                    ex.copy(result = Result(null, listOf(ex.load!!), emptyList(), emptyList(), hold = true, position = null, tags = emptyList(), note = null))
+                done(ex) -> ex
+                !counted && (ex.load is Load.Fixed || ex.load is Load.Bodyweight || ex.result?.loads?.isNotEmpty() == true) -> {
+                    val loads = ex.result?.loads?.takeIf { it.isNotEmpty() } ?: listOf(ex.load!!)
+                    ex.copy(result = Result(null, loads, emptyList(), emptyList(), hold = true, position = null, tags = emptyList(), note = null))
+                }
                 else -> return@mapNotNull null
             }
             HistoryRow(s.date, s, line, if (counted) bestSet(ws, s.date, line) else null, counted)
@@ -96,7 +110,7 @@ fun history(ws: Workspace, exercise: String): List<HistoryRow> {
 fun loggedExercises(ws: Workspace): List<Pair<String, Day>> {
     val last = linkedMapOf<String, Pair<String, Day>>()
     for (s in ws.sessions) for (ex in s.exercises) {
-        if (ex.result == null && counts(s, ex)) continue
+        if (!done(ex) && counts(s, ex)) continue
         val name = ws.canonical(ex.result?.substitute ?: ex.name)
         last.remove(name.lowercase()) // re-insert, so the same day keeps log order
         last[name.lowercase()] = name to s.date
