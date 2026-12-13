@@ -38,3 +38,7 @@
 .training-table td.training-current { font-weight: 700; color: var(--text-accent); }
 .training-dates { display: flex; gap: 8px; align-items: center; margin: 12px 0; }
 .training-dates input { flex: 1; }
+.training-sets { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+.training-sets input { text-align: center; padding: 4px; }
+.training-weight { width: 5em; font-weight: 600; }
+.training-set { width: 3.6em; }

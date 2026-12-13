@@ -2,7 +2,7 @@ import {
   App, ItemView, Modal, Notice, Platform, Plugin, PluginSettingTab, Setting, TAbstractFile, TFile, WorkspaceLeaf,
   debounce, moment, normalizePath, setIcon,
 } from 'obsidian'
-import { TrainingData, HistoryItem } from 'training-core'
+import { TrainingData, HistoryItem, FormLineView, logFormOf, fillLogLine } from 'training-core'
 
 // The Training plugin: reads the data folder (logs/, programs/, body/) with the shared parser and shows
 // the next session, history and weekly volume, and writes a log block to fill in. Numbers only: nothing
@@ -15,11 +15,13 @@ interface Settings {
   folder: string
   /** Program file (relative to the data folder) last chosen in the view. */
   program: string
+  /** Fill-in form: a Log tab with weight and reps fields, so the [ ] need not be typed. Off by default. */
+  form: boolean
 }
 
-const DEFAULTS: Settings = { folder: '', program: '' }
+const DEFAULTS: Settings = { folder: '', program: '', form: false }
 
-type Tab = 'next' | 'history' | 'volume' | 'problems'
+type Tab = 'next' | 'log' | 'history' | 'volume' | 'problems'
 
 export default class TrainingPlugin extends Plugin {
   settings: Settings = { ...DEFAULTS }
@@ -31,6 +33,10 @@ export default class TrainingPlugin extends Plugin {
     this.addRibbonIcon('dumbbell', 'Training', () => this.openView())
     this.addCommand({ id: 'open', name: 'Open training view', callback: () => this.openView() })
     this.addCommand({ id: 'log-next', name: 'Create log for the next session', callback: () => this.createLog() })
+    this.addCommand({
+      id: 'fill-in', name: 'Fill in log',
+      checkCallback: (checking) => { if (!this.settings.form) return false; if (!checking) this.openView('log'); return true },
+    })
     this.addCommand({ id: 'combined', name: 'Create combined log', callback: () => this.combinedLog() })
     this.addCommand({ id: 'check', name: 'Check training files', callback: () => this.check() })
     this.addSettingTab(new TrainingSettingTab(this.app, this))
@@ -73,14 +79,34 @@ export default class TrainingPlugin extends Plugin {
     }
   }
 
-  async openView(tab?: Tab) {
+  /**
+   * The log the fill-in form edits: [preferred] if it still exists, else the open note when it is a log,
+   * else today's log, else the newest log file.
+   */
+  logTarget(preferred: string | null): TFile | null {
+    const isLog = (f: TAbstractFile | null): f is TFile => f instanceof TFile && (this.relative(f.path) ?? '').startsWith('logs/')
+    const pick = preferred ? this.app.vault.getAbstractFileByPath(preferred) : null
+    if (isLog(pick)) return pick
+    const active = this.app.workspace.getActiveFile()
+    if (isLog(active)) return active
+    const today = this.app.vault.getAbstractFileByPath(this.vaultPath(`logs/${this.today()}.md`))
+    if (isLog(today)) return today
+    const logs = this.app.vault.getMarkdownFiles().filter((f) => isLog(f)).sort((a, b) => a.basename.localeCompare(b.basename))
+    return logs.length ? logs[logs.length - 1] : null
+  }
+
+  async openView(tab?: Tab, logFile?: string) {
     let leaf = this.app.workspace.getLeavesOfType(VIEW)[0]
     if (!leaf) {
       leaf = (Platform.isMobile ? this.app.workspace.getLeaf(true) : this.app.workspace.getRightLeaf(false)) ?? this.app.workspace.getLeaf(true)
       await leaf.setViewState({ type: VIEW, active: true })
     }
     this.app.workspace.revealLeaf(leaf)
-    if (tab && leaf.view instanceof TrainingView) { leaf.view.tab = tab; await leaf.view.render() }
+    if (tab && leaf.view instanceof TrainingView) {
+      leaf.view.tab = tab
+      if (logFile) leaf.view.formFile = logFile
+      await leaf.view.render()
+    }
   }
 
   /** The program to show: the last one chosen if it still exists, else the one logged last. */
@@ -113,6 +139,11 @@ export default class TrainingPlugin extends Plugin {
       const folder = this.vaultPath('logs')
       if (!this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder)
       file = await this.app.vault.create(path, next.logText)
+    }
+    if (this.settings.form) {
+      await this.openView('log', file.path)
+      new Notice(`${next.session}: enter each set as you go, then Save`)
+      return
     }
     await this.app.workspace.getLeaf(false).openFile(file)
     new Notice(`${next.session}: fill in the [ ] on each line as you go`)
@@ -157,6 +188,10 @@ class TrainingView extends ItemView {
   private exercise: string | null = null
   private query = ''
   private volumeEnd: string | null = null
+  /** Fill-in form: the log file (vault path), the session (header line), and unsaved fields per line. */
+  formFile: string | null = null
+  private formSession: number | null = null
+  private drafts = new Map<string, { load: string, values: string[] }>()
 
   constructor(leaf: WorkspaceLeaf, private plugin: TrainingPlugin) { super(leaf) }
 
@@ -173,13 +208,15 @@ class TrainingView extends ItemView {
     const d = await this.plugin.data()
 
     const tabs = root.createDiv('training-tabs')
-    const names: [Tab, string][] = [['next', 'Next'], ['history', 'History'], ['volume', 'Volume'], ['problems', `Problems${d.problems.length ? ` (${d.problems.length})` : ''}`]]
+    if (this.tab === 'log' && !this.plugin.settings.form) this.tab = 'next'
+    const names: [Tab, string][] = [['next', 'Next'], ...(this.plugin.settings.form ? [['log', 'Log'] as [Tab, string]] : []), ['history', 'History'], ['volume', 'Volume'], ['problems', `Problems${d.problems.length ? ` (${d.problems.length})` : ''}`]]
     for (const [id, label] of names) {
       const b = tabs.createEl('button', { text: label, cls: id === this.tab ? 'is-active' : '' })
       b.onclick = () => { this.tab = id; this.render() }
     }
     const body = root.createDiv('training-body')
     if (this.tab === 'next') await this.renderNext(body, d)
+    else if (this.tab === 'log') await this.renderLog(body)
     else if (this.tab === 'history') this.renderHistory(body, d)
     else if (this.tab === 'volume') this.renderVolume(body, d)
     else this.renderProblems(body, d)
@@ -228,6 +265,102 @@ class TrainingView extends ItemView {
     const b = el.createEl('button', { text: "Create today's log", cls: 'mod-cta training-wide' })
     b.onclick = () => this.plugin.createLog()
     el.createDiv({ text: `Writes ${this.plugin.vaultPath(`logs/${n.date}.md`)} with every line ready; fill in the [ ] as you go.`, cls: 'training-muted training-small' })
+  }
+
+  /** The fill-in form: one box per exercise (a superset shares one), a weight field and a field per set. */
+  private async renderLog(el: HTMLElement) {
+    const file = this.plugin.logTarget(this.formFile)
+    if (!file) { el.createEl('p', { text: "No log yet. Create today's log from the Next tab.", cls: 'training-muted' }); return }
+    this.formFile = file.path
+    const rel = this.plugin.relative(file.path)!
+    const sessions = logFormOf(await this.app.vault.read(file), rel)
+    const head = el.createDiv('training-line-top')
+    head.createDiv({ text: rel, cls: 'training-muted training-grow' })
+    const open = head.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'Open the file' } })
+    setIcon(open, 'file-text')
+    open.onclick = () => this.app.workspace.getLeaf(false).openFile(file)
+    if (sessions.length === 0) { el.createEl('p', { text: 'No exercise lines in this log.', cls: 'training-muted' }); return }
+    const s = sessions.find((x) => x.line === this.formSession) ?? sessions[sessions.length - 1]
+    if (sessions.length > 1) {
+      const pick = el.createEl('select', { cls: 'dropdown training-program' })
+      for (const x of sessions) pick.createEl('option', { text: x.title, value: String(x.line) }).selected = x === s
+      pick.onchange = () => { this.formSession = Number(pick.value); this.render() }
+    }
+    el.createDiv({ text: s.title, cls: 'training-title' })
+
+    let lastGroup: string | null = null
+    let block: HTMLElement | null = null
+    for (const l of s.lines) {
+      if (!block || !l.group || l.group !== lastGroup) block = el.createDiv('training-block')
+      lastGroup = l.group || null
+      this.formLine(block.createDiv('training-line'), file.path, l)
+    }
+    const save = el.createEl('button', { text: 'Save', cls: 'mod-cta training-wide' })
+    save.onclick = () => this.saveForm(file, s.lines)
+    el.createDiv({ text: 'Save writes what you entered into the [ ] of each line. An empty set field is saved as - (not done) once a line has any set entered.', cls: 'training-muted training-small' })
+  }
+
+  private formLine(el: HTMLElement, path: string, l: FormLineView) {
+    const key = `${path}:${l.line}`
+    const draft = () => this.drafts.get(key) ?? { load: l.load, values: Array.from(l.values) }
+    const update = (f: (d: { load: string, values: string[] }) => void) => { const d = draft(); f(d); this.drafts.set(key, d) }
+    const top = el.createDiv('training-line-top')
+    if (l.group) top.createSpan({ text: l.group, cls: 'training-group' })
+    top.createSpan({ text: l.name, cls: 'training-name training-grow' })
+    if (l.sets) top.createSpan({ text: l.sets, cls: 'training-muted' })
+    if (this.drafts.has(key)) top.createSpan({ text: 'unsaved', cls: 'training-pill' })
+
+    const row = el.createDiv('training-sets')
+    if (l.weighted) {
+      const w = row.createEl('input', { type: 'text', cls: 'training-weight', attr: { inputmode: 'decimal', placeholder: 'kg', 'aria-label': `${l.name} weight` } })
+      w.value = draft().load
+      w.oninput = () => update((d) => { d.load = w.value })
+      row.createSpan({ text: '×', cls: 'training-muted' })
+    }
+    const values = draft().values
+    const inputs: HTMLInputElement[] = []
+    values.forEach((v, i) => {
+      const input = row.createEl('input', {
+        type: 'text', cls: 'training-set',
+        attr: { inputmode: l.numeric ? 'numeric' : 'text', placeholder: l.targets[i] ?? l.targets[l.targets.length - 1] ?? '', 'aria-label': `${l.name} set ${i + 1}` },
+      })
+      input.value = v
+      input.oninput = () => update((d) => { d.values[i] = input.value })
+      inputs.push(input)
+    })
+    if (l.open) {
+      const add = row.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'Add a set' } })
+      setIcon(add, 'plus')
+      add.onclick = () => { update((d) => { d.values.push('') }); this.render() }
+    }
+    if (l.quick.some((q) => q)) {
+      const fill = row.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'Fill empty sets with the target' } })
+      setIcon(fill, 'check')
+      fill.onclick = () => update((d) => {
+        d.values = d.values.map((v, i) => v.trim() ? v : (l.quick[i] ?? ''))
+        d.values.forEach((v, i) => { if (inputs[i]) inputs[i].value = v })
+      })
+    }
+  }
+
+  private async saveForm(file: TFile, lines: FormLineView[]) {
+    const text = await this.app.vault.read(file)
+    const crlf = text.includes('\r\n')
+    const all = text.split(/\r?\n/)
+    let changed = 0
+    for (const l of lines) {
+      const key = `${file.path}:${l.line}`
+      const d = this.drafts.get(key)
+      if (!d) continue
+      const filled = fillLogLine(all[l.line - 1], d.load, d.values)
+      if (filled == null) { new Notice(`${l.name}: these values cannot be read; nothing was saved`); return }
+      all[l.line - 1] = filled
+      changed++
+    }
+    for (const l of lines) this.drafts.delete(`${file.path}:${l.line}`)
+    if (changed) await this.app.vault.modify(file, all.join(crlf ? '\r\n' : '\n'))
+    new Notice(changed ? `Saved ${changed} line${changed === 1 ? '' : 's'}` : 'Nothing to save')
+    await this.render()
   }
 
   private renderHistory(el: HTMLElement, d: TrainingData) {
@@ -415,5 +548,11 @@ class TrainingSettingTab extends PluginSettingTab {
         .setPlaceholder('training')
         .setValue(this.plugin.settings.folder)
         .onChange(async (v) => { this.plugin.settings.folder = v; await this.plugin.saveSettings(); await this.plugin.reload() }))
+    new Setting(el)
+      .setName('Fill-in form')
+      .setDesc("Adds a Log tab with a weight field and a field per set, so you don't type the [ ] by hand. Create today's log then opens the form instead of the file.")
+      .addToggle((t) => t
+        .setValue(this.plugin.settings.form)
+        .onChange(async (v) => { this.plugin.settings.form = v; await this.plugin.saveSettings(); await this.plugin.reload() }))
   }
 }

@@ -173,3 +173,32 @@ class TrainingData(paths: Array<String>, texts: Array<String>) {
         return training.syntax.combinedLogPath(f, t)
     }
 }
+
+/** A log line as fill-in fields (see training.syntax.FormLine). */
+class FormLineView(
+    val line: Int,
+    val group: String,
+    val name: String,
+    val sets: String,
+    val count: Int,
+    val open: Boolean,
+    val targets: Array<String>,
+    val quick: Array<String>,
+    val weighted: Boolean,
+    val numeric: Boolean,
+    val load: String,
+    val values: Array<String>,
+)
+
+class FormSessionView(val line: Int, val title: String, val lines: Array<FormLineView>)
+
+/** Every session of a log file's text as fill-in fields. */
+fun logFormOf(text: String, file: String): Array<FormSessionView> = logForm(text, file).map { s ->
+    FormSessionView(s.line, s.title, s.lines.map { l ->
+        FormLineView(l.line, l.group, l.name, l.sets, l.count, l.open, l.targets.toTypedArray(), l.quick.toTypedArray(),
+            l.weighted, l.numeric, l.load, l.values.toTypedArray())
+    }.toTypedArray())
+}.toTypedArray()
+
+/** The log line with its bracket filled from the fields; null when the values do not parse. */
+fun fillLogLine(raw: String, load: String, values: Array<String>): String? = fillLine(raw, load, values.toList())

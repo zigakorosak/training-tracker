@@ -33,7 +33,7 @@ The next session works out the weight and reps from that. The full syntax is in 
 | Tool | What it is for | Where |
 | --- | --- | --- |
 | Android app | Logging at the gym: the next session with every weight, set by set entry, rest timer, history, volume and combined logs | [app/](app/README.md) |
-| Obsidian plugin | The next session, a log to fill in, history, volume and combined logs inside Obsidian, on desktop, Android and iPhone | [obsidian/](obsidian/README.md) |
+| Obsidian plugin | The next session, a log to fill in (by hand or in a form), history, volume and combined logs inside Obsidian, on desktop, Android and iPhone | [obsidian/](obsidian/README.md) |
 | Command line | The same checks and views in a terminal | [parser/](parser/README.md) |
 
 All three use one parser, written in Kotlin Multiplatform, so they always agree on what a file means.
@@ -88,7 +88,7 @@ Working:
 - the parser and command line tool;
 - next-session progression with deloads;
 - the Android app (v0.9);
-- the Obsidian plugin (v0.2).
+- the Obsidian plugin (v0.3).
 
 Planned:
 - chaining one program into the next;

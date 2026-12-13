@@ -59,6 +59,7 @@ core/src/commonMain/kotlin/training/syntax/
   LogWriter.kt    a finished session to log text
   Analysis.kt     sets done, weekly volume, history and estimated 1RM
   Combined.kt     program runs and the combined log
+  LogForm.kt      log lines as form fields, and fields back into the [ ] (Obsidian fill-in form)
   Day.kt          dates without a library
 core/src/jsMain/  the JavaScript API used by the Obsidian plugin
 cli/              the command line tool
