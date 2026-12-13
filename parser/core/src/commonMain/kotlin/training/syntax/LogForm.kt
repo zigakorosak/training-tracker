@@ -69,8 +69,8 @@ private fun formLine(ex: ExerciseLine): FormLine {
 }
 
 /**
- * [raw] with its bracket replaced by [load] and [values]: empty values become `-` (not done) once any
- * value is entered, and with no values the bracket keeps only the load. Substitute, RPE, hold, tags and
+ * [raw] with its bracket replaced by [load] and [values]: empty values at the end are left out, an empty
+ * value between entered ones becomes `-` (not done), and with no values the bracket keeps only the load. Substitute, RPE, hold, tags and
  * note already in the bracket are kept. Null when the result would not parse.
  */
 fun fillLine(raw: String, load: String, values: List<String>): String? {
@@ -82,7 +82,8 @@ fun fillLine(raw: String, load: String, values: List<String>): String? {
     if (bi >= 0 && body.endsWith("]")) body = body.substring(0, bi).trimEnd()
 
     val v = values.map { it.trim().replace(" ", "") }
-    val sets = if (v.all { it.isEmpty() }) emptyList() else v.map { it.ifEmpty { "-" } }
+    // sets not entered yet are left out, as when typing by hand; a gap between entered sets is a set not done
+    val sets = v.dropLastWhile { it.isEmpty() }.map { it.ifEmpty { "-" } }
     val r = old.result
     val parts = mutableListOf<String>()
     r?.substitute?.let { parts += it }

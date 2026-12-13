@@ -4,7 +4,7 @@ Shows your training inside Obsidian, from a data folder in your vault: the next 
 
 ## What it does
 
-Open it with the dumbbell icon in the ribbon or the command **Open training view**. The view has four tabs, five with the fill-in form on.
+Open it with the dumbbell icon in the ribbon or the command **Open training view**. The view has five tabs (four with the fill-in form off).
 
 **Next:**
 - Shows the next session of a program: each weight and where it came from ("+2.5 from 80"), sets, rest, the last result and notes.
@@ -12,11 +12,11 @@ Open it with the dumbbell icon in the ribbon or the command **Open training view
 - **Create today's log** writes `logs/YYYY-MM-DD.md` with every line and weight ready. Fill in the `[ ]` as you go, for example `[@82.5 6,6,5]`.
 - If today's file exists, the session is added to it. If the session is already there, the file just opens.
 
-**Log** (only with the **Fill-in form** setting on, which is off by default):
+**Log** (the **Fill-in form** setting, on by default; turn it off to type the `[ ]` yourself):
 - A form for the log you are doing: today's log, the log open in the editor, or the newest one.
 - Each exercise gets a weight field and one field per set, with the target as a placeholder. The check button fills empty sets with their targets, and `+` adds a set to an open-ended line.
-- **Save** writes what you entered into the `[ ]` of each line and leaves the rest of the line as written. A set left empty is saved as `-` (not done) once the line has any set entered. Values that would not parse are refused, and nothing is saved.
-- With the setting on, **Create today's log** opens this form instead of the file.
+- **Save** writes what you entered into the `[ ]` of each line and leaves the rest of the line as written. Lines and sets you leave empty stay as they are, so saving without entering anything leaves the same log you would have with the form off. An empty set between entered ones is saved as `-` (not done). Values that would not parse are refused, and nothing is saved.
+- **Create today's log** opens this form instead of the file (and the Log tab has the same button when there is no log yet).
 
 **History:**
 - Every exercise you have logged, with a search box.
@@ -43,7 +43,7 @@ The plugin is not in the Obsidian community list. Build it and copy it into your
 2. Otherwise, copy `obsidian/dist/main.js`, `manifest.json` and `styles.css` to `<vault>/.obsidian/plugins/training-tracker/` yourself.
 3. In Obsidian, open Settings > Community plugins and turn on **Training**.
 4. In the plugin settings, set **Data folder** to the folder with `programs/`, `logs/` and `body/`, relative to the vault root. Leave it empty if those folders are at the root.
-5. Optionally turn on **Fill-in form** to enter sets in fields instead of typing the `[ ]`.
+5. **Fill-in form** is on: you enter sets in fields. Turn it off to type the `[ ]` in the file instead.
 
 If your vault syncs, including its `.obsidian` folder, the plugin reaches your phone too.
 

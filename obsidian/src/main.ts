@@ -15,11 +15,11 @@ interface Settings {
   folder: string
   /** Program file (relative to the data folder) last chosen in the view. */
   program: string
-  /** Fill-in form: a Log tab with weight and reps fields, so the [ ] need not be typed. Off by default. */
+  /** Fill-in form: a Log tab with weight and reps fields, so the [ ] need not be typed. On by default. */
   form: boolean
 }
 
-const DEFAULTS: Settings = { folder: '', program: '', form: false }
+const DEFAULTS: Settings = { folder: '', program: '', form: true }
 
 type Tab = 'next' | 'log' | 'history' | 'volume' | 'problems'
 
@@ -91,7 +91,7 @@ export default class TrainingPlugin extends Plugin {
     if (isLog(active)) return active
     const today = this.app.vault.getAbstractFileByPath(this.vaultPath(`logs/${this.today()}.md`))
     if (isLog(today)) return today
-    const logs = this.app.vault.getMarkdownFiles().filter((f) => isLog(f)).sort((a, b) => a.basename.localeCompare(b.basename))
+    const logs = this.app.vault.getMarkdownFiles().filter((f) => isLog(f)).sort((a, b) => a.path.localeCompare(b.path))
     return logs.length ? logs[logs.length - 1] : null
   }
 
@@ -270,7 +270,12 @@ class TrainingView extends ItemView {
   /** The fill-in form: one box per exercise (a superset shares one), a weight field and a field per set. */
   private async renderLog(el: HTMLElement) {
     const file = this.plugin.logTarget(this.formFile)
-    if (!file) { el.createEl('p', { text: "No log yet. Create today's log from the Next tab.", cls: 'training-muted' }); return }
+    if (!file) {
+      el.createEl('p', { text: 'No log yet.', cls: 'training-muted' })
+      const b = el.createEl('button', { text: "Create today's log", cls: 'mod-cta training-wide' })
+      b.onclick = () => this.plugin.createLog()
+      return
+    }
     this.formFile = file.path
     const rel = this.plugin.relative(file.path)!
     const sessions = logFormOf(await this.app.vault.read(file), rel)
@@ -297,7 +302,7 @@ class TrainingView extends ItemView {
     }
     const save = el.createEl('button', { text: 'Save', cls: 'mod-cta training-wide' })
     save.onclick = () => this.saveForm(file, s.lines)
-    el.createDiv({ text: 'Save writes what you entered into the [ ] of each line. An empty set field is saved as - (not done) once a line has any set entered.', cls: 'training-muted training-small' })
+    el.createDiv({ text: 'Save writes what you entered into the [ ] of each line; lines and sets left empty stay as they are, like a log filled in by hand. An empty set between entered ones is saved as - (not done).', cls: 'training-muted training-small' })
   }
 
   private formLine(el: HTMLElement, path: string, l: FormLineView) {
@@ -359,7 +364,7 @@ class TrainingView extends ItemView {
     }
     for (const l of lines) this.drafts.delete(`${file.path}:${l.line}`)
     if (changed) await this.app.vault.modify(file, all.join(crlf ? '\r\n' : '\n'))
-    new Notice(changed ? `Saved ${changed} line${changed === 1 ? '' : 's'}` : 'Nothing to save')
+    new Notice(changed ? `Saved ${changed} line${changed === 1 ? '' : 's'}` : 'Nothing entered: the log stays as written')
     await this.render()
   }
 
@@ -550,7 +555,7 @@ class TrainingSettingTab extends PluginSettingTab {
         .onChange(async (v) => { this.plugin.settings.folder = v; await this.plugin.saveSettings(); await this.plugin.reload() }))
     new Setting(el)
       .setName('Fill-in form')
-      .setDesc("Adds a Log tab with a weight field and a field per set, so you don't type the [ ] by hand. Create today's log then opens the form instead of the file.")
+      .setDesc("A Log tab with a weight field and a field per set, so you don't type the [ ] by hand. Create today's log opens the form instead of the file. Turn off to fill in the file yourself.")
       .addToggle((t) => t
         .setValue(this.plugin.settings.form)
         .onChange(async (v) => { this.plugin.settings.form = v; await this.plugin.saveSettings(); await this.plugin.reload() }))
