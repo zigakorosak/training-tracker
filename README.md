@@ -87,13 +87,10 @@ Working:
 - the syntax;
 - the parser and command line tool;
 - next-session progression with deloads;
-- the Android app (v0.9);
+- the Android app (v0.9): sessions, rest timer with a floating countdown, history, volume, combined logs, maxes, bodyweight, a home-screen widget;
 - the Obsidian plugin (v0.4).
 
 Planned:
-- chaining one program into the next;
-- a floating rest-timer bubble and a home-screen widget;
-- prompts to raise a max or set a new jump;
 - an iPhone app.
 
 All data in `examples/` is made up.

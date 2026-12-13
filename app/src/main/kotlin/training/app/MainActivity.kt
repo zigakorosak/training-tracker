@@ -46,7 +46,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // back from the permission screen or the folder picker; a session or the history view is left alone
-        if (vm.screen.value !is Screen.Session && vm.screen.value !is Screen.History) vm.start()
+        // back from the permission screen or the folder picker; a session, history or maxes are left alone
+        val s = vm.screen.value
+        if (s !is Screen.Session && s !is Screen.History && s !is Screen.Maxes) vm.start()
     }
+
+    // the floating rest timer shows only while the app is out of sight
+    override fun onStart() { super.onStart(); RestTimerService.appVisible = true }
+    override fun onStop() { super.onStop(); RestTimerService.appVisible = false }
 }

@@ -38,4 +38,25 @@ class LogFormTest {
         assertEquals("D. Pull-up @bw+10 ?x5 [@bw+10 5,5,4 hold #pain/elbow]", fillLine(lines[6], "bw+10", listOf("5", "5", "4")))
         assertNull(fillLine(lines[1], "155", listOf("five", "", "")))
     }
+
+    @Test fun fillLogReadsLinesInTheirFile() {
+        val text = "# 2026-12-13 A\r\nC. Power clean @70 6x2 e1min [@70]\r\nC. Burpee x8 []\r\n"
+        val r = fillLog(text, "logs/x.md", listOf(LineEdit(2, "Power clean", "70", List(6) { "2" }), LineEdit(3, "Burpee", "", listOf("8", "8", "", "", "", ""))))
+        assertNull(r.error)
+        assertEquals("# 2026-12-13 A\r\nC. Power clean @70 6x2 e1min [@70 2,2,2,2,2,2]\r\nC. Burpee x8 [8,8,-,-,-,-]\r\n", r.text)
+        // the file changed under the form: a line was added above
+        val moved = fillLog("# 2026-12-13 A\nWarm-up 1x5 []\nC. Power clean @70 6x2 [@70]\n", "logs/x.md", listOf(LineEdit(2, "Power clean", "70", listOf("2"))))
+        assertNull(moved.text)
+        assertNotNull(moved.error)
+        assertNotNull(fillLog(text, "logs/x.md", listOf(LineEdit(3, "Burpee", "", listOf("eight")))).error)
+    }
+
+    @Test fun askedJumpOnlyWhenProgressionNeedsOne() {
+        val prog = "---\nprogram: P\n---\n## B\n### A\nCurl @ 2x10 p2\nRow @rpe8 3x8\n"
+        val ws = Workspace.load(mapOf("programs/p.md" to prog, "logs/l.md" to "# 2026-01-01 A\nCurl @ 2x10 p2 [@15 10,10]\nRow @rpe8 3x8 [@50 8,8,8]\n"))
+        val n = Resolver(ws, ws.programs.single()).next(Day.parse("2026-01-03")!!)
+        val curl = n.lines.first { it.name == "Curl" }.load as ResolvedLoad.Choose
+        assertTrue(curl.askJump); assertEquals(2, curl.jumpsPerStep)
+        assertFalse((n.lines.first { it.name == "Row" }.load as ResolvedLoad.Choose).askJump)
+    }
 }

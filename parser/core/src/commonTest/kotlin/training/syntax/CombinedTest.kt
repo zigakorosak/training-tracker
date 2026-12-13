@@ -37,7 +37,8 @@ class CombinedTest {
         val text = combinedLog(ws, files, Day.parse("2026-01-01")!!, Day.parse("2026-01-05")!!, Day.parse("2026-12-13")!!)
         assertTrue(text.startsWith("// generated on 2026-12-13"), text)
         assertContains(text, "- Sessions: 3 (T, U)")
-        assertContains(text, "  - Snatch @105")
+        // T's own max wins over the logged one, as in the resolver
+        assertContains(text, "  - Snatch @100")
         assertContains(text, "  - Squat @110 (2026-01-04)")
         assertContains(text, "# 2026-01-04 A nocount\nSquat @110\n")
         assertContains(text, "# 2026-01-05 A\nDeadlift @ 3x5 [@140 5]\n// a comment\n\n!max Snatch @105\n")

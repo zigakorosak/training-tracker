@@ -15,7 +15,11 @@ sealed interface ResolvedLoad {
     data class Value(val kg: List<Double>, val how: String) : ResolvedLoad
 
     /** Picked on the day: first time, `@rpe`, or the needed value is missing. */
-    data class Choose(val why: String) : ResolvedLoad
+    /**
+     * Picked on the day. [askJump] marks a progression that should go up but has no jump: the step the
+     * lifter picks, divided by [jumpsPerStep], becomes the exercise's jump (spec: History and jumps).
+     */
+    data class Choose(val why: String, val askJump: Boolean = false, val jumpsPerStep: Int = 1) : ResolvedLoad
 }
 
 data class PrescribedLine(
@@ -92,6 +96,8 @@ class LoggedSettings(ws: Workspace, date: Day) {
     val maxes = mutableMapOf<String, Pair<Double, Double?>>()
     val liftTm = mutableMapOf<String, Double>()
     val jumps = mutableMapOf<String, Double>()
+    /** Key -> the name as written in the `!` line (aliases applied), for display. */
+    val names = mutableMapOf<String, String>()
     var tm: Double? = null
     var rest: Duration? = null
     var progression: String? = null
@@ -121,6 +127,7 @@ class LoggedSettings(ws: Workspace, date: Day) {
             "max" -> {
                 val (name, rest) = nameAndRest()
                 val k = ws.key(name)
+                names[k] = ws.canonical(name)
                 val v = rest.firstOrNull()?.toDoubleOrNull()
                 if (v == null) maxes.remove(k) else maxes[k] = v to rest.getOrNull(1)?.let { pct(it) }
             }
@@ -131,6 +138,7 @@ class LoggedSettings(ws: Workspace, date: Day) {
             }
             "jump" -> {
                 val (name, rest) = nameAndRest()
+                names[ws.key(name)] = ws.canonical(name)
                 rest.firstOrNull()?.toDoubleOrNull()?.let { jumps[ws.key(name)] = it } ?: jumps.remove(ws.key(name))
             }
             "rest" -> rest = words.firstOrNull()?.let { parseDuration(it) }
@@ -317,7 +325,7 @@ class Resolver(val ws: Workspace, val program: Program) {
                         stages != null -> {
                             val (st, bump) = stageState(rows, stages)
                             stage = if (bump) stages.low else st
-                            if (bump) stepUp(lastKg, jump, rule, notes).also { progressed = it.second }.first
+                            if (bump) stepUp(lastKg, jump, 1, notes).also { progressed = it.second }.first
                             else ResolvedLoad.Value(listOf(lastKg), "same weight, stage ${stage}")
                         }
                         rule is Rule.Hold -> ResolvedLoad.Value(listOf(lastKg), "hold")
@@ -332,13 +340,13 @@ class Resolver(val ws: Workspace, val program: Program) {
                             stepPos = p
                             val step = rule.steps.getOrNull(p - 1) ?: 0
                             if (prev == null || !hit) ResolvedLoad.Value(listOf(lastKg), if (prev == null) "start of ${rule.name}" else "repeat step $p")
-                            else if (jump == null) ResolvedLoad.Choose("next weight? (no jump known for ${ex.name})")
+                            else if (jump == null) ResolvedLoad.Choose("next weight? (no jump known for ${ex.name})", askJump = step > 0, jumpsPerStep = maxOf(1, step))
                             else {
                                 progressed = step != 0
                                 ResolvedLoad.Value(listOf(lastKg + step * jump), "step $p: ${if (step >= 0) "+" else ""}$step jump")
                             }
                         }
-                        rule is Rule.Double && fullHit(last.line, sets) -> stepUp(lastKg, jump?.let { it * rule.jumps }, rule, notes).also { progressed = it.second }.first
+                        rule is Rule.Double && fullHit(last.line, sets) -> stepUp(lastKg, jump?.let { it * rule.jumps }, rule.jumps, notes).also { progressed = it.second }.first
                         else -> ResolvedLoad.Value(listOf(lastKg), if (last.line.result?.hold == true) "held last time" else "same weight")
                     }
                 }
@@ -365,8 +373,8 @@ class Resolver(val ws: Workspace, val program: Program) {
         return PrescribedLine(ex, ex.name, sets, stage, load, rest, miniRest, jump, progName, stepPos, progressed, last, alts, notes)
     }
 
-    private fun stepUp(lastKg: Double, jump: Double?, rule: Rule, notes: MutableList<String>): Pair<ResolvedLoad, Boolean> =
-        if (jump == null) ResolvedLoad.Choose("next weight? last ${fmtNum(lastKg)}; no jump known") to false
+    private fun stepUp(lastKg: Double, jump: Double?, perStep: Int, notes: MutableList<String>): Pair<ResolvedLoad, Boolean> =
+        if (jump == null) ResolvedLoad.Choose("next weight? last ${fmtNum(lastKg)}; no jump known", askJump = true, jumpsPerStep = perStep) to false
         else ResolvedLoad.Value(listOf(lastKg + jump), "+${fmtNum(jump)} from ${fmtNum(lastKg)}") to true
 
     private fun stickyJump(k: String, logged: LoggedSettings): Double? {

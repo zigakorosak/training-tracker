@@ -37,6 +37,20 @@ class DataFolder(val root: File) {
         return f
     }
 
+    /** Adds a block (settings changes) to logs/YYYY-MM-DD.md, creating the file when the day has none. */
+    fun appendToLog(date: Day, block: String): File {
+        val f = File(File(root, "logs").apply { mkdirs() }, "$date.md")
+        val old = if (f.exists()) f.readText().trimEnd() else ""
+        f.writeText(if (old.isEmpty()) block else "$old\n\n$block")
+        return f
+    }
+
+    /** The body log for [year] (body/bw-YYYY.md), or null when there is none. */
+    fun readBody(year: Int): String? = File(root, "body/bw-$year.md").takeIf { it.isFile }?.readText()
+
+    fun writeBody(year: Int, text: String): File =
+        File(File(root, "body").apply { mkdirs() }, "bw-$year.md").also { it.writeText(text) }
+
     companion object {
         /**
          * Turns a folder picked with the system picker (a tree URI) into a file path:
@@ -69,6 +83,11 @@ class Prefs(context: Context) {
     var focus: Boolean
         get() = sp.getBoolean("focus", true)
         set(v) = sp.edit().putBoolean("focus", v).apply()
+
+    /** Floating rest timer over other apps while the app is in the background (needs the overlay permission). */
+    var bubble: Boolean
+        get() = sp.getBoolean("bubble", false)
+        set(v) = sp.edit().putBoolean("bubble", v).apply()
 
     /** The session being logged, as log text, so a killed app can pick it up again. */
     var draft: String?

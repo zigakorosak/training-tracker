@@ -1,5 +1,8 @@
 package training.app.ui
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.runtime.produceState
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -446,7 +449,8 @@ private data class Range(val label: String, val detail: String, val from: Day, v
 
 @Composable
 private fun CombinedPage(vm: SessionViewModel, ws: Workspace) {
-    val ranges = remember(ws) {
+    // program runs look at every session, so they are worked out off the main thread
+    val loaded by produceState<List<Range>?>(null, ws) { value = withContext(Dispatchers.Default) {
         val first = ws.sessions.firstOrNull()?.date
         val last = ws.sessions.lastOrNull()?.date
         val runs = programRuns(ws).reversed().map { r ->
@@ -454,7 +458,8 @@ private fun CombinedPage(vm: SessionViewModel, ws: Workspace) {
             Range(r.label, "${r.from.short()} to ${r.to.short()} · $n" + if (r.program == null) " · no program file" else "", r.from, r.to)
         }
         listOfNotNull(if (first != null && last != null) Range("All logs", "${first.short()} to ${last.short()}", first, last) else null) + runs
-    }
+    } }
+    val ranges = loaded ?: return
     if (ranges.isEmpty()) {
         Text("Nothing logged yet.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         return

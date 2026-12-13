@@ -1,5 +1,15 @@
 package training.app.ui
 
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
+import android.os.Build
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Switch
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
@@ -85,7 +95,8 @@ fun AppTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val colors = if (isSystemInDarkTheme()) {
         // true black for AMOLED: pixels off behind everything, cards just lifted off it
-        dynamicDarkColorScheme(context).copy(
+        // wallpaper colours need Android 12; Android 11 gets the plain Material scheme
+        (if (Build.VERSION.SDK_INT >= 31) dynamicDarkColorScheme(context) else darkColorScheme()).copy(
             background = Color.Black,
             surface = Color.Black,
             surfaceDim = Color.Black,
@@ -99,7 +110,7 @@ fun AppTheme(content: @Composable () -> Unit) {
             outline = Color(0xFF5C5C5C),
         )
     } else {
-        dynamicLightColorScheme(context)
+        if (Build.VERSION.SDK_INT >= 31) dynamicLightColorScheme(context) else lightColorScheme()
     }
     MaterialTheme(colorScheme = colors, content = content)
 }
@@ -141,6 +152,7 @@ fun App(vm: SessionViewModel, onPickFolder: () -> Unit, onGrantFiles: () -> Unit
                     is Screen.Home -> HomeScreen(vm, s, onPickFolder)
                     is Screen.Session -> SessionScreen(vm, s, onPickFolder)
                     is Screen.History -> HistoryScreen(vm, s)
+                    is Screen.Maxes -> MaxesScreen(vm, s)
                 }
             }
         }
@@ -275,7 +287,15 @@ private fun HomeScreen(vm: SessionViewModel, s: Screen.Home, onPickFolder: () ->
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(s.message) { s.message?.let { snackbar.showSnackbar(it) } }
+    LaunchedEffect(s.message) {
+        val m = s.message ?: return@LaunchedEffect
+        if (s.maxesHint) {
+            val r = snackbar.showSnackbar(m, actionLabel = "Maxes", duration = SnackbarDuration.Long)
+            if (r == SnackbarResult.ActionPerformed) vm.openMaxes()
+        } else snackbar.showSnackbar(m)
+    }
+    var askBodyweight by remember { mutableStateOf(false) }
+    if (askBodyweight) BodyweightDialog(vm.latestBodyweight(), onDismiss = { askBodyweight = false }) { askBodyweight = false; vm.logBodyweight(it) }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -284,9 +304,10 @@ private fun HomeScreen(vm: SessionViewModel, s: Screen.Home, onPickFolder: () ->
                     Column {
                         Text("Training", fontWeight = FontWeight.SemiBold)
                         val today = LocalDate.now()
+                        val locale = LocalConfiguration.current.locales[0]
                         Text(
-                            today.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault()) + ", " +
-                                today.dayOfMonth + " " + today.month.getDisplayName(TextStyle.FULL, Locale.getDefault()),
+                            today.dayOfWeek.getDisplayName(TextStyle.FULL, locale) + ", " +
+                                today.dayOfMonth + " " + today.month.getDisplayName(TextStyle.FULL, locale),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -300,6 +321,21 @@ private fun HomeScreen(vm: SessionViewModel, s: Screen.Home, onPickFolder: () ->
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Menu") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("History and progress") }, onClick = { menu = false; vm.openHistory() })
+                        DropdownMenuItem(text = { Text("Maxes") }, onClick = { menu = false; vm.openMaxes() })
+                        DropdownMenuItem(text = { Text("Log bodyweight") }, onClick = { menu = false; askBodyweight = true })
+                        DropdownMenuItem(
+                            text = { Text("Floating rest timer") },
+                            trailingIcon = { Switch(checked = vm.bubble, onCheckedChange = null) },
+                            onClick = {
+                                menu = false
+                                val on = !vm.bubble
+                                vm.toggleBubble(on)
+                                // drawing over other apps needs a permission granted in system settings
+                                if (on && !Settings.canDrawOverlays(context)) {
+                                    context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
+                                }
+                            },
+                        )
                         DropdownMenuItem(text = { Text("Pick another folder") }, onClick = { menu = false; onPickFolder() })
                     }
                 },
@@ -328,7 +364,7 @@ private fun HomeScreen(vm: SessionViewModel, s: Screen.Home, onPickFolder: () ->
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(s.programs, key = { it.file }) { c -> ProgramItem(c) { vm.openProgram(c.file) } }
+                items(s.programs, key = { it.file }) { c -> ProgramItem(c, onContinue = { f -> vm.openProgram(f) }) { vm.openProgram(c.file) } }
                 s.progress?.let { p -> item(key = "progress") { ProgressItem(p) { vm.openHistory() } } }
             }
         }
@@ -336,7 +372,7 @@ private fun HomeScreen(vm: SessionViewModel, s: Screen.Home, onPickFolder: () ->
 }
 
 @Composable
-private fun ProgramItem(c: ProgramCard, onOpen: () -> Unit) {
+private fun ProgramItem(c: ProgramCard, onContinue: (String) -> Unit, onOpen: () -> Unit) {
     Card(
         onClick = onOpen,
         shape = RoundedCornerShape(24.dp),
@@ -376,6 +412,16 @@ private fun ProgramItem(c: ProgramCard, onOpen: () -> Unit) {
             }
             if (c.inProgress) Button(onClick = onOpen, modifier = Modifier.fillMaxWidth(), content = content)
             else OutlinedButton(onClick = onOpen, modifier = Modifier.fillMaxWidth(), border = BorderStroke(hairline, MaterialTheme.colorScheme.outline), content = content)
+            // the program has ended; its preamble names the next one
+            c.continueWith?.let { (file, name) ->
+                Text(
+                    "Program finished",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+                Button(onClick = { onContinue(file) }, modifier = Modifier.fillMaxWidth()) { Text("Continue with $name") }
+            }
         }
     }
 }

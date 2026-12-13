@@ -200,5 +200,13 @@ fun logFormOf(text: String, file: String): Array<FormSessionView> = logForm(text
     }.toTypedArray())
 }.toTypedArray()
 
-/** The log line with its bracket filled from the fields; null when the values do not parse. */
-fun fillLogLine(raw: String, load: String, values: Array<String>): String? = fillLine(raw, load, values.toList())
+class FillView(val text: String?, val error: String?)
+
+/**
+ * The log file [text] with the brackets of the given lines filled in (parallel arrays: line, exercise name,
+ * load, set values). [FillView.error] says why nothing can be written, e.g. the file changed under the form.
+ */
+fun fillLogText(text: String, file: String, lines: IntArray, names: Array<String>, loads: Array<String>, values: Array<Array<String>>): FillView {
+    val r = fillLog(text, file, lines.indices.map { LineEdit(lines[it], names[it], loads[it], values[it].toList()) })
+    return FillView(r.text, r.error)
+}

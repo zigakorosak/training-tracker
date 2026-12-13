@@ -108,14 +108,21 @@ private fun state(ws: Workspace, sessions: List<Session>, to: Day): List<String>
         for (ls in ws.sessions) for (ex in ls.exercises) getOrPut(ws.key(ex.name)) { ws.canonical(ex.name) }
     }
     fun nameOf(k: String, shown: Map<String, String>) =
-        shown[k]?.substringBefore(" @")?.substringBeforeLast(" j") ?: written[k] ?: ws.canonical(k)
-    for ((k, v) in logged.maxes) maxes[k] = "${nameOf(k, maxes)} @${fmtNum(v.first)}" + (v.second?.let { " tm${fmtNum(it)}%" } ?: "")
-    for ((k, v) in logged.liftTm) maxes[k]?.let { maxes[k] = it.replace(Regex(""" tm[\d.]+%$"""), "") + " tm${fmtNum(v)}%" }
+        shown[k]?.substringBefore(" @")?.substringBeforeLast(" j") ?: written[k] ?: logged.names[k] ?: ws.canonical(k)
+    // a program's own max wins over a logged one, as in the resolver
+    val fromPrograms = maxes.keys.toSet()
+    for ((k, v) in logged.maxes) if (k !in fromPrograms) maxes[k] = "${nameOf(k, maxes)} @${fmtNum(v.first)}" + (v.second?.let { " tm${fmtNum(it)}%" } ?: "")
+    // training max as the resolver picks it: the program's, else the logged max's own, else `!tm Name`
+    for ((k, shown) in maxes.toList()) {
+        if (Regex(""" tm[\d.]+%$""").containsMatchIn(shown)) continue
+        (logged.maxes[k]?.second ?: logged.liftTm[k])?.let { maxes[k] = "$shown tm${fmtNum(it)}%" }
+    }
     if (maxes.isNotEmpty()) { lines += "- Maxes:"; maxes.values.forEach { lines += "  - $it" } }
 
     val jumps = linkedMapOf<String, String>()
     for (p in used) for ((n, j) in p.preamble.list("jumps").mapNotNull { parseJumpEntry(it) }) jumps[ws.key(n)] = "$n j${fmtNum(j)}"
-    for ((k, j) in logged.jumps) jumps[k] = "${nameOf(k, jumps)} j${fmtNum(j)}"
+    val jumpsFromPrograms = jumps.keys.toSet()
+    for ((k, j) in logged.jumps) if (k !in jumpsFromPrograms) jumps[k] = "${nameOf(k, jumps)} j${fmtNum(j)}"
     if (jumps.isNotEmpty()) { lines += "- Jumps:"; jumps.values.forEach { lines += "  - $it" } }
 
     val names = sessions.flatMap { s -> s.exercises.map { ws.canonical(it.result?.substitute ?: it.name) } }.distinctBy { it.lowercase() }

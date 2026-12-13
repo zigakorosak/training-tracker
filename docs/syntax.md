@@ -84,7 +84,7 @@ List fields (`rotation`, `maxes`, `jumps`, `progressions`) take one `- ` item pe
 | program | program name | file name |
 | ignore | `true`: the parser skips the whole file (no program, no errors), e.g. a draft or an old program kept for reference | false |
 | unit | unit of bare numbers after @ | kg |
-| bw | bodyweight used when the body log has no entry on or before the session date | none (app asks once and logs it) |
+| bw | bodyweight used when the body log has no entry on or before the session date | none (log it in the body log, or with Log bodyweight in the app) |
 | rest | rest when a line has no r | 120s |
 | rotation | session order: a list, or plain text split on commas (`A, B`) or, with no commas, on spaces (`A B`) | sessions in file order |
 | tm | training max as % of true max; per lift with `tmN%` after the load in `maxes` | 90% |
@@ -550,7 +550,7 @@ Body measurements live in `body/`, one file per year (`body/bw-2026.md`), one li
 - A new header line partway through the file applies from there on.
 - A value missing at the end is left off; one missing in the middle is written `-`.
 - Several entries on one day: the last one wins.
-- `@bw` uses the latest `bw` on or before the session date, then the preamble `bw`, then asks once.
+- `@bw` uses the latest `bw` on or before the session date, then the preamble `bw`; with neither, the weight is entered on the day.
 
 | Column | Unit |
 | --- | --- |

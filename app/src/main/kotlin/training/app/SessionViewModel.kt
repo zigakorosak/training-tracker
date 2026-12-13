@@ -72,6 +72,8 @@ data class ProgramCard(
     val lastDone: Day?,
     val exercises: List<String>,
     val inProgress: Boolean,
+    /** The program has ended and its preamble names the next one: (file, name). */
+    val continueWith: Pair<String, String>? = null,
 )
 
 sealed interface Screen {
@@ -79,7 +81,16 @@ sealed interface Screen {
     data object NeedPermission : Screen
     data object Loading : Screen
     data class Problem(val message: String) : Screen
-    data class Home(val programs: List<ProgramCard>, val message: String? = null, val progress: ProgressSummary? = null) : Screen
+    /** [maxesHint]: the session just saved ended a wave, so the message offers the maxes screen. */
+    data class Home(
+        val programs: List<ProgramCard>,
+        val message: String? = null,
+        val progress: ProgressSummary? = null,
+        val maxesHint: Boolean = false,
+    ) : Screen
+
+    /** Maxes of one program, with the best estimated 1RM of the last 8 weeks next to each (numbers only). */
+    data class Maxes(val programFile: String, val programName: String, val maxes: List<MaxInfo>, val recentBest: Map<String, Double>) : Screen
 
     /** History and progress: the exercise list and weekly volume, or one exercise when [exercise] is set. */
     data class History(val ws: Workspace, val exercise: String? = null, val tab: Int = 0) : Screen
@@ -149,15 +160,15 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     private fun sessionNames(p: Program) = p.mesos.flatMap { m -> m.sessions.map { it.name.lowercase() } }.toSet()
 
     /** The program list, each with its next session. */
-    fun home(message: String? = null, resume: Boolean = false) {
+    fun home(message: String? = null, resume: Boolean = false, maxesHint: Boolean = false) {
         if (_screen.value !is Screen.Home) _screen.value = Screen.Loading
-        viewModelScope.launch { showHome(message, resume) }
+        viewModelScope.launch { showHome(message, resume, maxesHint) }
     }
 
     /** Pull to refresh on the home screen: reads the folder again (new or changed files). */
     suspend fun refreshHome() = showHome()
 
-    private suspend fun showHome(message: String? = null, resume: Boolean = false) {
+    private suspend fun showHome(message: String? = null, resume: Boolean = false, maxesHint: Boolean = false) {
         run {
             val ws = readWorkspace() ?: return
             if (ws.programs.isEmpty()) return run { _screen.value = Screen.Problem("No program in ${prefs.folder}/programs") }
@@ -179,14 +190,15 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                         meso = next.position.meso,
                         micro = next.position.micro,
                         deload = next.deload,
-                        lastDone = ws.sessions.lastOrNull { it.name?.lowercase() in names }?.date,
+                        lastDone = ws.sessions.lastOrNull { it.name?.lowercase() in names && !it.settings.noCount && trained(it) }?.date,
                         exercises = next.lines.map { it.name },
                         inProgress = draftName != null && draftName in names,
+                        continueWith = if (next.notes.any { it.startsWith("program finished") }) nextProgram(ws, p)?.let { it.file to it.name } else null,
                     )
                 }.getOrNull()
             }
             val current = prefs.program ?: pickProgram(ws)?.file
-            _screen.value = Screen.Home(cards.sortedByDescending { it.file == current }, message, progressSummary(ws, date))
+            _screen.value = Screen.Home(cards.sortedByDescending { it.file == current }, message, progressSummary(ws, date), maxesHint)
         }
     }
 
@@ -210,7 +222,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         val folder = prefs.folder ?: return
         viewModelScope.launch {
             val rel = combinedLogPath(from, to)
-            val text = combinedLog(ws, files, from, to, today())
+            val text = withContext(Dispatchers.Default) { combinedLog(ws, files, from, to, today()) }
             val ok = withContext(Dispatchers.IO) {
                 runCatching { File(folder, rel).apply { parentFile?.mkdirs() }.writeText(text) }.isSuccess
             }
@@ -416,18 +428,87 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     fun finish() {
         val s = _screen.value as? Screen.Session ?: return
         val folder = prefs.folder ?: return
-        val text = renderSession(s.next, results(s))
+        val next = s.next.copy(lines = s.next.lines.mapIndexed { i, p -> askedJump(p, s.lines[i])?.let { j -> p.copy(progressed = true, jump = j) } ?: p })
+        val text = renderSession(next, results(s))
+        val wave = workspace?.let { ws -> endsWave(Resolver(ws, s.next.program), s.next) } == true
         viewModelScope.launch {
             val saved = withContext(Dispatchers.IO) { runCatching { DataFolder(File(folder)).writeLog(s.next.date, text) } }
             saved.onSuccess {
                 prefs.draft = null
                 stopTimer()
-                home(message = "Saved logs/${it.name}")
+                TrainingWidget.refresh(getApplication())
+                home(message = if (wave) "Saved logs/${it.name}. That was the end of the wave" else "Saved logs/${it.name}", maxesHint = wave)
             }.onFailure {
                 _screen.value = s.copy(message = "Could not save: ${it.message}")
             }
         }
     }
+
+    /**
+     * A weight chosen by hand where the plan had none because no jump is known (spec: History and jumps,
+     * "ask once"): the step from the last session becomes the exercise's jump, written as `j` on the line.
+     */
+    private fun askedJump(p: PrescribedLine, l: LineState): Double? {
+        val choose = p.load as? ResolvedLoad.Choose ?: return null
+        if (p.jump != null || !choose.askJump) return null
+        val last = p.last?.line?.result?.loads?.mapNotNull { (it as? Load.Fixed)?.values?.maxOrNull() }?.maxOrNull() ?: return null
+        val used = l.sets.firstOrNull { it.done }?.load?.trim()?.toDoubleOrNull() ?: return null
+        // `p2` steps two jumps at a time, a steps cycle several: the jump is one of them
+        val step = (used - last) / choose.jumpsPerStep
+        return if (step > 0) Math.round(step * 100) / 100.0 else null
+    }
+
+    // ---- maxes, bodyweight, floating timer --------------------------------------------------------
+
+    /** The maxes screen for [file] (default: the program last opened). */
+    fun openMaxes(file: String? = null) {
+        viewModelScope.launch {
+            val ws = readWorkspace() ?: return@launch
+            val p = ws.programs.firstOrNull { it.file == (file ?: prefs.program) } ?: pickProgram(ws) ?: return@launch
+            val date = today()
+            val list = maxesFor(ws, p, date)
+            val since = date.plusDays(-56)
+            val best = list.associate { m ->
+                m.name to (history(ws, m.name).filter { it.date >= since }.mapNotNull { it.best?.e1rm }.maxOrNull() ?: 0.0)
+            }.filterValues { it > 0 }
+            _screen.value = Screen.Maxes(p.file, p.name, list, best)
+        }
+    }
+
+    /** Writes `!max Name @value [tmN%]` in a settings block of today's log; it applies from today on. */
+    fun setMax(name: String, max: Double, tm: Double?) {
+        val folder = prefs.folder ?: return
+        val s = _screen.value as? Screen.Maxes ?: return
+        val line = "!max $name @${fmtNum(max)}" + (tm?.let { " tm${fmtNum(it)}%" } ?: "")
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) { runCatching { DataFolder(File(folder)).appendToLog(today(), settingsBlock(today(), listOf(line))) }.isSuccess }
+            if (ok) TrainingWidget.refresh(getApplication())
+            openMaxes(s.programFile)
+        }
+    }
+
+    /** The latest bodyweight in the body log, for the dialog. */
+    fun latestBodyweight(): Double? = workspace?.bodyweight(today())
+
+    /** Adds today's bodyweight to body/bw-YYYY.md. */
+    fun logBodyweight(bw: Double) {
+        val folder = prefs.folder ?: return
+        val date = today()
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val f = DataFolder(File(folder))
+                    f.writeBody(date.year, addBodyweight(f.readBody(date.year), date, bw))
+                }.isSuccess
+            }
+            home(message = if (ok) "Bodyweight ${fmtNum(bw)} kg saved" else "Could not save the bodyweight")
+        }
+    }
+
+    var bubble by mutableStateOf(prefs.bubble)
+        private set
+
+    fun toggleBubble(on: Boolean) { prefs.bubble = on; bubble = on }
 
     fun discardDraft() {
         prefs.draft = null

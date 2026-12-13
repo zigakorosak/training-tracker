@@ -2,7 +2,7 @@ import {
   App, ItemView, Modal, Notice, Platform, Plugin, PluginSettingTab, Setting, TAbstractFile, TFile, WorkspaceLeaf,
   debounce, moment, normalizePath, setIcon,
 } from 'obsidian'
-import { TrainingData, HistoryItem, FormLineView, logFormOf, fillLogLine } from 'training-core'
+import { TrainingData, HistoryItem, FormLineView, logFormOf, fillLogText } from 'training-core'
 
 // The Training plugin: reads the data folder (logs/, programs/, body/) with the shared parser and shows
 // the next session, history and weekly volume, and writes a log block to fill in. Numbers only: nothing
@@ -296,6 +296,11 @@ class TrainingView extends ItemView {
     const open = head.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'Open the file' } })
     setIcon(open, 'file-text')
     open.onclick = () => this.app.workspace.getLeaf(false).openFile(file)
+    // entries left for lines that now hold another exercise (the file was edited) are dropped
+    const current = new Map(sessions.flatMap((x) => Array.from(x.lines)).map((l) => [`${file.path}:${l.line}`, l.name]))
+    const drafts = this.plugin.settings.drafts
+    const stale = Object.keys(drafts).filter((k) => k.startsWith(file.path + ':') && current.get(k) !== drafts[k].name)
+    if (stale.length) { stale.forEach((k) => delete drafts[k]); this.plugin.saveSoon() }
     if (sessions.length === 0) { el.createEl('p', { text: 'No exercise lines in this log.', cls: 'training-muted' }); return }
     const s = sessions.find((x) => x.line === this.formSession) ?? sessions[sessions.length - 1]
     if (sessions.length > 1) {
@@ -383,18 +388,14 @@ class TrainingView extends ItemView {
       await this.render()
       return
     }
+    // lines are checked against the file as it is now: if it changed under the form, nothing is written
     const text = await this.app.vault.read(file)
-    const crlf = text.includes('\r\n')
-    const all = text.split(/\r?\n/)
-    let changed = 0
-    for (const e of entries) {
-      const raw = all[e.l.line - 1]
-      const filled = fillLogLine(raw, e.load, e.values)
-      if (filled == null) { new Notice(`${e.l.name}: these values cannot be read; nothing was saved`); return }
-      if (filled !== raw) { all[e.l.line - 1] = filled; changed++ }
-    }
-    await clear()
-    if (changed) await this.app.vault.modify(file, all.join(crlf ? '\r\n' : '\n'))
+    const result = fillLogText(text, this.plugin.relative(file.path)!, Int32Array.from(entries.map((e) => e.l.line)),
+      entries.map((e) => e.l.name), entries.map((e) => e.load), entries.map((e) => e.values))
+    if (result.text == null) { new Notice(result.error ?? 'Nothing was saved'); await this.render(); return }
+    const changed = result.text !== text
+    if (changed) await this.app.vault.modify(file, result.text)
+    await clear() // only once the file is written, so a failed write keeps the entries
     new Notice(changed ? 'Saved' : 'Already saved')
     await this.render()
   }
