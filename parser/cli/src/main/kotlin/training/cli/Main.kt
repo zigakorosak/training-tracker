@@ -10,7 +10,7 @@ DIR is the data folder (logs/, programs/, body/); default: current folder.
 
 commands:
   check                 parse every file and list errors and warnings
-  volume [WEEKS]        hard sets per muscle tag, last WEEKS weeks (default 8)
+  volume [WEEKS]        working sets per muscle tag, last WEEKS weeks (default 8)
   history EXERCISE      every logged session of one exercise, with best set and estimated 1RM
   next [options]        the next session of a program: loads, sets, stages, rest
       --program NAME    program name or file (default: the only one, or the one last logged)

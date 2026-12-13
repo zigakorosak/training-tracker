@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Widget text keeps a soft shadow, so it reads on a wallpaper when the background is off or faint. -->
+    <style name="WidgetText">
+        <item name="android:shadowColor">#99000000</item>
+        <item name="android:shadowRadius">4</item>
+        <item name="android:shadowDy">1</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+    <style name="WidgetText.Label">
+        <item name="android:textColor">#B4C5FF</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:letterSpacing">0.06</item>
+        <item name="android:textAllCaps">true</item>
+    </style>
+    <style name="WidgetText.Big">
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textSize">22sp</item>
+        <item name="android:layout_marginTop">4dp</item>
+    </style>
+    <style name="WidgetText.Small">
+        <item name="android:textColor">#C8C8C8</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:layout_marginTop">3dp</item>
+    </style>
+</resources>

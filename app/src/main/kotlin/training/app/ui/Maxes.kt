@@ -73,7 +73,7 @@ internal fun MaxesScreen(vm: SessionViewModel, s: Screen.Maxes) {
         ) {
             if (s.maxes.isEmpty()) item {
                 Text(
-                    "This program loads nothing by percentage and no max is logged.",
+                    "No maxes: this program has no percentage loads, and none are logged.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -91,7 +91,7 @@ internal fun MaxesScreen(vm: SessionViewModel, s: Screen.Maxes) {
                             Text(m.name, fontWeight = FontWeight.SemiBold)
                             val sub = buildList {
                                 m.tm?.let { add("training max ${fmtNum(it)}%") }
-                                s.recentBest[m.name]?.let { add("best e1RM 8 weeks ${fmtNum(Math.round(it).toDouble())} kg") }
+                                s.recentBest[m.name]?.let { add("best e1RM in 8 weeks ${fmtNum(Math.round(it).toDouble())} kg") }
                                 if (m.fromProgram) add("set in the program file")
                             }
                             if (sub.isNotEmpty()) Text(
@@ -110,8 +110,8 @@ internal fun MaxesScreen(vm: SessionViewModel, s: Screen.Maxes) {
             }
             item {
                 Text(
-                    "Tap a max to change it; the change is written as a !max line in today's log and applies from today. " +
-                        "Maxes set in the program file win over logged ones for that program, so change those in the file.",
+                    "Tap a max to change it. The new value goes into today's log as a !max line and counts from today. " +
+                        "A max set in the program file wins for that program, so change it in the file.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp),

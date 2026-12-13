@@ -5,6 +5,9 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import training.syntax.Day
 import java.io.File
+import java.io.FileOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import training.syntax.IGNORE_FOLDER
 
 /**
@@ -51,6 +54,40 @@ class DataFolder(val root: File) {
     fun writeBody(year: Int, text: String): File =
         File(File(root, "body").apply { mkdirs() }, "bw-$year.md").also { it.writeText(text) }
 
+    /**
+     * Zips the whole folder into [dest] as training-YYYY-MM-DD.zip (-2, -3 … when that day has one),
+     * the folder itself at the top of the zip. Syncthing's `.stversions` (old copies) is left out, and so is
+     * [dest] when it lies inside the folder. Written to a temporary name first, so a failed backup leaves no
+     * half zip behind.
+     */
+    private val backupName = Regex("training-.*\\.zip(\\.part)?")
+
+    fun backup(dest: File, date: Day): File {
+        dest.mkdirs()
+        var out = File(dest, "training-$date.zip")
+        var n = 2
+        while (out.exists()) out = File(dest, "training-$date-${n++}.zip")
+        val tmp = File(dest, out.name + ".part")
+        val skip = dest.canonicalFile
+        try {
+            ZipOutputStream(FileOutputStream(tmp).buffered()).use { zip ->
+                root.walkTopDown()
+                    .onEnter { it == root || (it.name != ".stversions" && it.canonicalFile != skip) }
+                    // backups kept in the data folder itself are not zipped again
+                    .filter { it.isFile && !(it.parentFile?.canonicalFile == skip && backupName.matches(it.name)) }
+                    .forEach { f ->
+                        zip.putNextEntry(ZipEntry(root.name + "/" + f.relativeTo(root).invariantSeparatorsPath).apply { time = f.lastModified() })
+                        f.inputStream().use { it.copyTo(zip) }
+                        zip.closeEntry()
+                    }
+            }
+            check(tmp.renameTo(out)) { "could not name the zip ${out.name}" }
+        } finally {
+            tmp.delete()
+        }
+        return out
+    }
+
     companion object {
         /**
          * Turns a folder picked with the system picker (a tree URI) into a file path:
@@ -88,6 +125,37 @@ class Prefs(context: Context) {
     var bubble: Boolean
         get() = sp.getBoolean("bubble", false)
         set(v) = sp.edit().putBoolean("bubble", v).apply()
+
+    /** Where backups go; null: the phone's Download folder. */
+    var backupFolder: String?
+        get() = sp.getString("backup_folder", null)
+        set(v) = sp.edit().putString("backup_folder", v).apply()
+
+    /** When the last backup was made (epoch ms), 0 for never. */
+    var lastBackup: Long
+        get() = sp.getLong("last_backup", 0)
+        set(v) = sp.edit().putLong("last_backup", v).apply()
+
+    /** Volume page: bars per [volPeriod] (day, week, month) over the last [volLength] [volUnit]s; the number shown is [volNumber]. */
+    var volPeriod: String
+        get() = sp.getString("vol_period", "week")!!
+        set(v) = sp.edit().putString("vol_period", v).apply()
+    var volLength: Int
+        get() = sp.getInt("vol_length", 8)
+        set(v) = sp.edit().putInt("vol_length", v).apply()
+    var volUnit: String
+        get() = sp.getString("vol_unit", "week")!!
+        set(v) = sp.edit().putString("vol_unit", v).apply()
+    var volNumber: String
+        get() = sp.getString("vol_number", "latest")!!
+        set(v) = sp.edit().putString("vol_number", v).apply()
+
+    /** Widget [id]: background shown, and its opacity in percent. */
+    fun widgetBackground(id: Int) = sp.getBoolean("widget_${id}_bg", true)
+    fun widgetOpacity(id: Int) = sp.getInt("widget_${id}_alpha", 100)
+    fun setWidget(id: Int, background: Boolean, opacity: Int) =
+        sp.edit().putBoolean("widget_${id}_bg", background).putInt("widget_${id}_alpha", opacity).apply()
+    fun forgetWidget(id: Int) = sp.edit().remove("widget_${id}_bg").remove("widget_${id}_alpha").apply()
 
     /** The session being logged, as log text, so a killed app can pick it up again. */
     var draft: String?

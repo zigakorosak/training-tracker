@@ -21,6 +21,9 @@ data class Day(val year: Int, val month: Int, val day: Int) : Comparable<Day> {
     /** Monday of this date's week. */
     fun weekStart() = plusDays(-(dayOfWeek - 1).toLong())
 
+    /** First day of this date's month. */
+    fun monthStart() = Day(year, month, 1)
+
     override fun compareTo(other: Day) = epochDay.compareTo(other.epochDay)
 
     override fun toString() =

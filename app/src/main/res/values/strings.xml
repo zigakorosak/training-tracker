@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Training</string>
-    <string name="widget_description">Your next session</string>
+    <string name="widget_description">Next session</string>
+    <string name="widget_volume_description">Working sets per week</string>
+    <string name="widget_bodyweight_description">Bodyweight</string>
+    <string name="widget_overview_description">Next session, volume and bodyweight</string>
 </resources>

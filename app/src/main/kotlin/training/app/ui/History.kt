@@ -1,6 +1,25 @@
 package training.app.ui
 
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedIconButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
+import kotlinx.coroutines.launch
+import training.app.Period
+import training.app.Shown
+import training.app.VolumeView
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.runtime.produceState
 import androidx.activity.compose.BackHandler
@@ -63,7 +82,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.ui.platform.LocalContext
-import training.app.ProgressSummary
 import training.app.Screen
 import training.app.SessionViewModel
 import training.syntax.Day
@@ -73,43 +91,13 @@ import training.syntax.fmtNum
 import training.syntax.history
 import training.syntax.loggedExercises
 import training.syntax.programRuns
-import training.syntax.weeklyVolume
+import training.syntax.volume
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.roundToInt
 
 // History and progress. Numbers only: nothing here labels a lift as stalled or suggests a change.
-
-/** Home screen card that opens History. */
-@Composable
-internal fun ProgressItem(p: ProgressSummary, onOpen: () -> Unit) {
-    Card(
-        onClick = onOpen,
-        shape = RoundedCornerShape(24.dp),
-        colors = outlinedCardColors(),
-        border = BorderStroke(hairline, lineColor()),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(20.dp)) {
-            Text("History and progress", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Text(
-                "${p.weekSets} hard sets this week",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(12.dp))
-            Text("RECENT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-            Text(
-                p.recent.joinToString(" · "),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,6 +109,12 @@ internal fun HistoryScreen(vm: SessionViewModel, s: Screen.History) {
         return
     }
     BackHandler { vm.home() }
+    // swipe left and right between the tabs
+    val pager = rememberPagerState(initialPage = s.tab) { 3 }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(pager.currentPage) { vm.historyTab(pager.currentPage) }
+    // a widget can ask for another tab while History is open
+    LaunchedEffect(s.tab) { if (pager.currentPage != s.tab) pager.scrollToPage(s.tab) }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -132,15 +126,26 @@ internal fun HistoryScreen(vm: SessionViewModel, s: Screen.History) {
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            SecondaryTabRow(selectedTabIndex = s.tab, containerColor = MaterialTheme.colorScheme.background) {
-                Tab(s.tab == 0, onClick = { vm.historyTab(0) }, text = { Text("Exercises") })
-                Tab(s.tab == 1, onClick = { vm.historyTab(1) }, text = { Text("Volume") })
-                Tab(s.tab == 2, onClick = { vm.historyTab(2) }, text = { Text("Combined") })
+            SecondaryTabRow(
+                selectedTabIndex = pager.currentPage,
+                containerColor = MaterialTheme.colorScheme.background,
+                divider = { HorizontalDivider(thickness = hairline, color = lineColor()) },
+            ) {
+                listOf("Exercises", "Volume", "Combined").forEachIndexed { i, label ->
+                    Tab(
+                        pager.currentPage == i,
+                        onClick = { scope.launch { pager.animateScrollToPage(i) } },
+                        text = { Text(label) },
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-            when (s.tab) {
-                0 -> ExerciseList(s.ws) { vm.openExercise(it) }
-                1 -> VolumePage(s.ws)
-                else -> CombinedPage(vm, s.ws)
+            HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+                when (page) {
+                    0 -> ExerciseList(s.ws) { vm.openExercise(it) }
+                    1 -> VolumePage(vm, s.ws)
+                    else -> CombinedPage(vm, s.ws)
+                }
             }
         }
     }
@@ -336,103 +341,229 @@ private fun E1rmChart(rows: List<HistoryRow>) {
     }
 }
 
-// ---- weekly volume -------------------------------------------------------------------------------
+// ---- volume ---------------------------------------------------------------------------------------
 
-private const val WEEKS = 8
+private fun LocalDate.toDay() = Day(year, monthValue, dayOfMonth)
+private fun Day.toLocal(): LocalDate = LocalDate.of(year, month, day)
+
+/** "12 Dec", "Dec 26" for a month; with the year when it is not this year. */
+private fun Period.label(d: LocalDate): String {
+    val thisYear = d.year == LocalDate.now().year
+    val month = d.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())
+    return if (this == Period.MONTH) month + if (thisYear) "" else " ${d.year % 100}" else d.toDay().short()
+}
+
+/**
+ * The periods of the range ending [end]: their first days, oldest first. Calendar ranges: "8 weeks" is this
+ * week and the 7 before it, "6 months" this month and the 5 before. [first]: the first log, for "since the start".
+ * At most 1000 bars, the newest.
+ */
+private fun periodsOf(v: VolumeView, end: LocalDate, first: LocalDate?): List<LocalDate> {
+    val from = if (v.length == 0) first ?: end else v.unit.plus(v.unit.start(end), -(v.length - 1).toLong())
+    val stop = v.period.start(from)
+    val out = mutableListOf<LocalDate>()
+    var d = v.period.start(end)
+    while (!d.isBefore(stop) && out.size < 1000) { out += d; d = v.period.plus(d, -1) }
+    return out.asReversed()
+}
+
+/** The last day of the range [n] ranges after the one ending [end] (calendar periods, so months do not drift). */
+private fun shiftEnd(v: VolumeView, end: LocalDate, n: Long): LocalDate =
+    v.unit.plus(v.unit.plus(v.unit.start(end), n * v.length), 1).minusDays(1)
+
+private fun rangeText(v: VolumeView): String =
+    if (v.length == 0) "since the first log" else "last ${v.length} ${if (v.length == 1) v.unit.one else v.unit.many}"
+
+private fun shownText(v: VolumeView, latestIsNow: Boolean): String = when (v.shown) {
+    Shown.LATEST -> if (latestIsNow) "this ${v.period.one}" else "the last ${v.period.one}"
+    Shown.AVERAGE -> "average per ${v.period.one}"
+    Shown.TOTAL -> "total"
+}
 
 @Composable
-private fun VolumePage(ws: Workspace) {
-    val all = remember(ws) { weeklyVolume(ws).associateBy { it.week } }
-    val now = remember { LocalDate.now().let { Day(it.year, it.monthValue, it.dayOfMonth) }.weekStart() }
-    // the window ends this week; with nothing logged in it, at the last week with sets
+private fun VolumePage(vm: SessionViewModel, ws: Workspace) {
+    val v = vm.volumeView
+    val all = remember(ws, v.period) { volume(ws) { v.period.start(it.toLocal()).toDay() }.associateBy { it.week.toLocal() } }
+    val today = LocalDate.now()
+    val first = remember(ws) { ws.sessions.firstOrNull()?.date?.toLocal() }
+    // the range ends today; with nothing logged in it, on the last day with sets
+    // kept when the periods or range change; set again by the arrows or the sheet
     var end by remember(ws) {
-        val recent = (0 until WEEKS).any { all[now.plusDays(-7L * it)] != null }
-        mutableStateOf(if (recent || all.isEmpty()) now else all.keys.max())
+        val periods = periodsOf(v, today, first)
+        mutableStateOf(if (all.isEmpty() || periods.any { all[it] != null }) today else all.keys.max().let { v.period.plus(it, 1).minusDays(1) })
     }
-    val weeks = (WEEKS - 1 downTo 0).map { end.plusDays(-7L * it) }
-    val tags = weeks.flatMap { all[it]?.sets?.keys ?: emptySet() }.toSet()
-    val rows = tags.map { t -> t to weeks.map { all[it]?.sets?.get(t) ?: 0 } }
+    var choosing by remember { mutableStateOf(false) }
+    val periods = periodsOf(v, end, first)
+    val tags = periods.flatMap { all[it]?.sets?.keys ?: emptySet() }.toSet()
+    val rows = tags.map { t -> t to periods.map { all[it]?.sets?.get(t) ?: 0 } }
         .sortedWith(compareByDescending<Pair<String, List<Int>>> { it.second.last() }.thenByDescending { it.second.sum() })
-    val untagged = weeks.flatMap { all[it]?.untagged?.entries ?: emptySet() }
+    val untagged = periods.flatMap { all[it]?.untagged?.entries ?: emptySet() }
         .groupBy({ it.key }, { it.value }).mapValues { it.value.sum() }.entries.sortedByDescending { it.value }
     val top = rows.maxOfOrNull { r -> r.second.max() }?.coerceAtLeast(1) ?: 1
-    val first = all.keys.minOrNull()
+    val firstLogged = all.keys.minOrNull()
+    val atNow = !end.isBefore(today)
+    val step = { n: Long -> shiftEnd(v, end, n) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Hard sets per muscle", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "$WEEKS weeks, ${weeks.first().short()} to ${weeks.last().plusDays(6).short()}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                // the heading opens the choice of periods and range
+                Row(
+                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { choosing = true }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Working sets per muscle", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "${v.period.adjective} · ${rangeText(v)}" + (periods.firstOrNull()?.let { "\n${it.toDay().short()} to ${end.toDay().short()}" } ?: ""),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(Icons.Default.DateRange, "Choose periods and range", tint = MaterialTheme.colorScheme.primary)
                 }
-                IconButton(onClick = { end = end.plusDays(-7L * WEEKS) }, enabled = first != null && weeks.first() > first) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Earlier weeks")
-                }
-                IconButton(onClick = { end = minOf(now, end.plusDays(7L * WEEKS)) }, enabled = end < now) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Later weeks")
+                if (v.length > 0) {
+                    IconButton(onClick = { end = step(-1) }, enabled = firstLogged != null && periods.first().isAfter(firstLogged)) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Earlier")
+                    }
+                    IconButton(onClick = { end = minOf(today, step(1)) }, enabled = !atNow) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Later")
+                    }
                 }
             }
             Text(
-                (if (end == now) "The number is this week" else "The number is the week of ${end.short()}") + ". Tap a row for each week.",
+                "The number is the ${shownText(v, atNow)}. Tap a row for every ${v.period.one}.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 8.dp),
+                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
             )
         }
         if (rows.isEmpty()) item {
             Text(
-                if (all.isEmpty()) "No tagged sets yet. Tag exercises with #muscle in the program or log to count them."
-                else "No tagged sets in these weeks.",
+                if (all.isEmpty()) "Nothing tagged yet. Add a muscle tag like #chest to an exercise in the program or the log to count its sets here."
+                else "No tagged sets in this range.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        items(rows, key = { it.first }) { (tag, counts) -> VolumeRow(tag, counts, top, weeks) }
+        items(rows, key = { it.first }) { (tag, counts) -> VolumeRow(tag, counts, top, periods, v) }
         if (untagged.isNotEmpty()) item {
             Text(
-                "Not tagged: " + untagged.joinToString(", ") { "${it.key} (${it.value})" },
+                "No muscle tag: " + untagged.joinToString(", ") { "${it.key} (${it.value})" },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 16.dp),
             )
         }
     }
+    if (choosing) VolumeSheet(v, end, today, onEnd = { end = it }, onDismiss = { choosing = false }) { vm.setVolume(it) }
 }
 
 @Composable
-private fun VolumeRow(tag: String, counts: List<Int>, top: Int, weeks: List<Day>) {
+private fun VolumeRow(tag: String, counts: List<Int>, top: Int, periods: List<LocalDate>, v: VolumeView) {
     var open by remember { mutableStateOf(false) }
     val bar = MaterialTheme.colorScheme.primary
     val empty = lineColor()
+    val number = when (v.shown) {
+        Shown.LATEST -> "${counts.last()}"
+        Shown.TOTAL -> "${counts.sum()}"
+        Shown.AVERAGE -> fmtNum(Math.round(counts.sum() * 10.0 / counts.size) / 10.0)
+    }
     Column(Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tag.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.titleSmall, modifier = Modifier.width(110.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Canvas(Modifier.weight(1f).height(28.dp)) {
-                val gap = 2.dp.toPx()
+                // many bars (daily over months): no gaps, so each stays visible
+                val gap = if (size.width / counts.size > 6.dp.toPx()) 2.dp.toPx() else 0f
                 val w = (size.width - gap * (counts.size - 1)) / counts.size
                 counts.forEachIndexed { i, n ->
                     val x = i * (w + gap)
                     if (n == 0) drawRect(empty, Offset(x, size.height - 1.dp.toPx()), Size(w, 1.dp.toPx()))
                     else {
                         val h = (size.height * n / top).coerceAtLeast(2.dp.toPx())
-                        drawRoundRect(bar.copy(alpha = if (i == counts.lastIndex) 1f else 0.55f), Offset(x, size.height - h), Size(w, h), CornerRadius(2.dp.toPx()))
+                        drawRoundRect(bar.copy(alpha = if (i == counts.lastIndex) 1f else 0.55f), Offset(x, size.height - h), Size(w, h), CornerRadius(minOf(2.dp.toPx(), w / 2)))
                     }
                 }
             }
-            Box(Modifier.width(40.dp), contentAlignment = Alignment.CenterEnd) {
-                Text("${counts.last()}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Box(Modifier.width(48.dp), contentAlignment = Alignment.CenterEnd) {
+                Text(number, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             }
         }
         if (open) Text(
-            weeks.zip(counts).joinToString("   ") { (d, n) -> "${d.short()}: $n" },
+            periods.zip(counts).filter { it.second > 0 || periods.size <= 16 }.joinToString("   ") { (d, n) -> "${v.period.label(d)}: $n" }
+                .ifEmpty { "Nothing in this range" },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 6.dp),
         )
     }
     HorizontalDivider(thickness = hairline, color = lineColor())
+}
+
+/** What the volume page counts: bars per day, week or month, over which range, ending when, and the number shown. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun VolumeSheet(v: VolumeView, end: LocalDate, today: LocalDate, onEnd: (LocalDate) -> Unit, onDismiss: () -> Unit, onChange: (VolumeView) -> Unit) {
+    var pickingEnd by remember { mutableStateOf(false) }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Bars", style = MaterialTheme.typography.labelLarge, color = muted)
+            Segmented(Period.entries.map { it.adjective }, v.period.ordinal) { onChange(v.copy(period = Period.entries[it])) }
+
+            Text("Range", style = MaterialTheme.typography.labelLarge, color = muted, modifier = Modifier.padding(top = 8.dp))
+            val presets = listOf(7 to Period.DAY, 4 to Period.WEEK, 8 to Period.WEEK, 3 to Period.MONTH, 6 to Period.MONTH, 12 to Period.MONTH, 0 to Period.MONTH)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                presets.forEach { (n, u) ->
+                    val on = v.length == n && (n == 0 || v.unit == u)
+                    FilterChip(
+                        selected = on,
+                        onClick = { onChange(v.copy(length = n, unit = u)) },
+                        label = { Text(if (n == 0) "All" else if (n == 12 && u == Period.MONTH) "1 year" else "$n ${u.many}") },
+                    )
+                }
+            }
+            // any length: a number and a unit
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedIconButton(onClick = { onChange(v.copy(length = (v.length - 1).coerceAtLeast(1))) }, enabled = v.length > 1) { Text("−") }
+                Text(if (v.length == 0) "All" else "${v.length}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.width(44.dp), textAlign = TextAlign.Center)
+                OutlinedIconButton(onClick = { onChange(v.copy(length = (v.length + 1).coerceAtMost(365))) }) { Text("+") }
+                Box(Modifier.weight(1f)) {
+                    Segmented(Period.entries.map { it.many }, v.unit.ordinal) { onChange(v.copy(unit = Period.entries[it], length = v.length.coerceAtLeast(1))) }
+                }
+            }
+
+            Text("Ending", style = MaterialTheme.typography.labelLarge, color = muted, modifier = Modifier.padding(top = 8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !end.isBefore(today), onClick = { onEnd(today) }, label = { Text("Today") })
+                FilterChip(selected = end.isBefore(today), onClick = { pickingEnd = true }, label = { Text(if (end.isBefore(today)) end.toDay().short() else "Pick a day") })
+            }
+
+            Text("Number at the end of each row", style = MaterialTheme.typography.labelLarge, color = muted, modifier = Modifier.padding(top = 8.dp))
+            Segmented(Shown.entries.map { if (it == Shown.LATEST) "This ${v.period.one}" else if (it == Shown.AVERAGE) "Average" else "Total" }, v.shown.ordinal) {
+                onChange(v.copy(shown = Shown.entries[it]))
+            }
+            val n = periodsOf(v, end, null).size
+            if (n > 90) Text(
+                "$n bars: they get very thin. Weekly or monthly bars read better over a long range.",
+                style = MaterialTheme.typography.bodySmall, color = muted,
+            )
+        }
+    }
+    if (pickingEnd) DayPicker(end.toDay(), onDismiss = { pickingEnd = false }) { d ->
+        pickingEnd = false
+        onEnd(minOf(today, d.toLocal()))
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Segmented(labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        labels.forEachIndexed { i, l ->
+            SegmentedButton(selected = i == selected, onClick = { onPick(i) }, shape = SegmentedButtonDefaults.itemShape(i, labels.size), icon = {}) {
+                Text(l, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
 }
 
 /** "21 Aug", with the year when it is not this year. */
@@ -473,7 +604,7 @@ private fun CombinedPage(vm: SessionViewModel, ws: Workspace) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Text(
-                "Every session between two dates in one file, with the next session, maxes and last weights at the end of the range on top.",
+                "All sessions between two dates in one file. At the top: the next session, maxes and last weights as of the end date.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -521,7 +652,7 @@ private fun CombinedPage(vm: SessionViewModel, ws: Workspace) {
         }
         item {
             Text(
-                "The file goes in generated/; making it again replaces it. It is never read back, so nothing counts twice.",
+                "Saved in generated/, replacing an older file for the same dates. The app never reads that folder, so nothing counts twice.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp),

@@ -130,7 +130,7 @@ class TrainingData(paths: Array<String>, texts: Array<String>) {
 
     fun canonical(name: String): String = ws.canonical(name)
 
-    /** Hard sets per muscle tag for [weeks] weeks ending with the week of [endDate] (weeks start on Monday). */
+    /** Working sets per muscle tag for [weeks] weeks ending with the week of [endDate] (weeks start on Monday). */
     fun volume(endDate: String, weeks: Int): VolumeView {
         val end = (Day.parse(endDate) ?: return VolumeView(emptyArray(), emptyArray(), emptyArray(), emptyArray())).weekStart()
         val all = weeklyVolume(ws).associateBy { it.week }

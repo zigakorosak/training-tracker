@@ -69,7 +69,7 @@ alias trening=$PWD/cli/build/install/trening/bin/trening
 trening --dir ../examples check          # parse everything, list problems
 trening --dir ../examples next --log     # the next session, with a log block to fill in
 trening --dir ../examples history squat  # every squat session with estimated 1RM
-trening --dir ../examples volume 4       # hard sets per muscle, last 4 weeks
+trening --dir ../examples volume 4       # working sets per muscle, last 4 weeks
 trening --dir ../examples combined       # every session in one file
 ```
 
@@ -79,7 +79,7 @@ trening --dir ../examples combined       # every session in one file
 - [app/README.md](app/README.md): the Android app, how to install it and how releases work.
 - [obsidian/README.md](obsidian/README.md): the Obsidian plugin.
 - [parser/README.md](parser/README.md): the parser, the command line tool and how to build them.
-- [docs/ios-notes.md](docs/ios-notes.md): research and a plan for an iPhone app (not started).
+- [docs/ios-notes.md](docs/ios-notes.md): research for an iPhone app (on hold).
 
 ## Status
 
@@ -87,10 +87,11 @@ Working:
 - the syntax;
 - the parser and command line tool;
 - next-session progression with deloads;
-- the Android app (v0.9): sessions, rest timer with a floating countdown, history, volume, combined logs, maxes, bodyweight, a home-screen widget;
+- the Android app (v0.10): sessions, rest timer with a floating countdown, history, volume by day, week or month, combined logs, maxes, bodyweight, four home-screen widgets, backups;
 - the Obsidian plugin (v0.4).
 
-Planned:
-- an iPhone app.
+Ideas, not being worked on:
+- an iPhone app (on hold);
+- a coach mode: a separate mode for an in-person coach running several clients.
 
 All data in `examples/` is made up.

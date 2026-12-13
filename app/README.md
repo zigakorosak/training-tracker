@@ -26,12 +26,16 @@ Android asks once to allow installs from your browser.
 
 ### Home
 
-- Lists your programs with the next session of each, when you last trained, and whether a session is in progress. Tap one to start or resume.
-- Programs with `ignore: true` or inside an `ignore` folder are left out.
-- Pull the list down to read the folder again and check for an update.
-- The **History and progress** card shows this week's hard sets and recent exercises.
-- When a program has ended and its preamble names the next one (`next: file.md`), its card offers **Continue with** that program.
-- The menu also has **Maxes**, **Log bodyweight** and **Floating rest timer** (see below).
+- **The program** you train, with its next session, when you last trained and whether a session is in progress. Tap **Start** (or **Resume**).
+  - With more than one program in the folder, tap the program's name to pick another. The choice is kept, and the widgets follow it.
+  - When a program has ended and its preamble names the next one (`next: file.md`), the card offers **Continue with** that program.
+  - **Maxes** on the card opens the program's maxes.
+- **Bodyweight:** your latest weight; tap to log today's.
+- **History:** this week's working sets; tap for history and volume.
+- Pull down to read the folder again and check for an update.
+- The menu has **Maxes**, **Back up now** and **Settings**.
+
+Programs with `ignore: true` or inside an `ignore` folder are left out.
 
 ### A session
 
@@ -62,16 +66,29 @@ Each card's menu adds or removes a set and opens a note. The top menu switches t
 - Runs in the background with a quiet notification, then vibrates and alerts when rest is over.
 - The screen stays on during a session.
 
-**Floating rest timer** (menu, off by default): while rest runs and Training is in the background, a small round countdown floats over other apps. Drag it anywhere; tap it to come back. Android asks once to allow drawing over other apps.
+**Floating rest timer** (Settings, off by default): while rest runs and Training is in the background, a round countdown floats over other apps, with a ring that empties as the rest runs out. It works like a chat bubble:
+- flick it and it glides to the nearer side of the screen and sticks there;
+- drag it onto the X at the bottom to hide it until the next rest;
+- tap it to come back to Training.
+
+Android asks once to allow drawing over other apps.
 
 **Finish** writes `logs/YYYY-MM-DD.md`. Sets not done are written as `-`. Everything you enter is saved as a draft after each change, so a session survives the app being closed or killed.
 
-### History and progress
+### History
+
+Three tabs; swipe or tap.
 
 - **Exercises:** every exercise you have logged, most recent first, with a search box.
   - Tap one for its sessions, best estimated 1RM, heaviest set and a chart of estimated 1RM per session (tap a point to read it).
   - Lines marked `nocount` show greyed as "Not counted" and never count as a best.
-- **Volume:** hard sets per muscle tag for 8 weeks, with this week's number. ‹ › pages through earlier weeks. Tap a row for each week's count.
+- **Volume:** working sets per muscle tag, one bar per period. Tap the heading to choose:
+  - bars per day, week or month;
+  - the range: 7 days, 4 or 8 weeks, 3 or 6 months, a year, all of it, or any number of days, weeks or months;
+  - the end date (today by default; ‹ › page through earlier ranges);
+  - the number at the end of each row: the latest period, the average per period, or the total.
+
+  The choice is kept. Tap a row for each period's count.
 - **Combined:** writes every session between two dates into one file, `generated/log-FROM-to-TO.md`.
   - Pick the dates, or tap one of the suggested ranges: all logs, or each stretch of training on one program.
   - The file starts with the next session, maxes and last weights, and **Share** sends it to another app.
@@ -81,7 +98,7 @@ Numbers only: nothing labels a lift as stalled.
 
 ### Maxes
 
-The menu's **Maxes** lists the maxes of the program you last opened: every max it uses, with its training max and your best estimated 1RM of the last 8 weeks next to it. Lifts that the program loads by percentage but that have no max yet show **No max**.
+**Maxes** (menu or the program card) lists the maxes of the selected program: every max it uses, with its training max and your best estimated 1RM of the last 8 weeks next to it. Lifts that the program loads by percentage but that have no max yet show **No max**.
 
 - Tap one to change it. The change is written as a `!max` line in today's log and applies from today.
 - A max set in the program file wins over logged ones for that program, so it is shown but changed in the file.
@@ -89,11 +106,24 @@ The menu's **Maxes** lists the maxes of the program you last opened: every max i
 
 ### Bodyweight
 
-**Log bodyweight** adds today's weight to `body/bw-YYYY.md`, in the `bw` column, so `@bw` loads stay current.
+The **Bodyweight** tile (or the Bodyweight widget) adds today's weight to `body/bw-YYYY.md`, in the `bw` column, so `@bw` loads stay current.
 
-### Widget
+### Widgets
 
-Add the **Training** widget to the home screen to see the next session of the program you last opened and its first exercises. Tap it to open the app. It updates when you save a session and every half hour.
+Four home-screen widgets:
+- **Next session:** the selected program's next session. Tap to start or resume it.
+- **Volume:** working sets per week for the last 8 weeks, with this week's top muscles. Tap for the volume page.
+- **Bodyweight:** the latest weight and the last 90 days. Tap to log today's weight.
+- **Overview:** next session on the left, volume and bodyweight on the right. Each part opens its own screen.
+
+Each widget has its own settings: the background on or off, and its opacity. They open when you place a widget, and from Android 12 also from the widget's long-press menu. Widgets update when you save a session or a weight, and every half hour.
+
+### Settings and backup
+
+- **Data folder:** change the folder the app reads.
+- **Backup:** **Back up now** (also in the home menu) zips the whole data folder into `training-YYYY-MM-DD.zip`, by default in the phone's Download folder. Pick another folder here. Syncthing's `.stversions` is left out.
+- **Floating rest timer:** on or off.
+- **App:** the version, and **Check for updates**.
 
 ### Look
 

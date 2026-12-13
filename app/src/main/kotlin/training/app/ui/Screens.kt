@@ -128,7 +128,7 @@ internal fun outlinedCardColors() = CardDefaults.cardColors(containerColor = Mat
 // ---- app shell ------------------------------------------------------------------------------------
 
 @Composable
-fun App(vm: SessionViewModel, onPickFolder: () -> Unit, onGrantFiles: () -> Unit) {
+fun App(vm: SessionViewModel, onPickFolder: () -> Unit, onPickBackupFolder: () -> Unit, onGrantFiles: () -> Unit) {
     val screen by vm.screen.collectAsStateWithLifecycle()
     val update by Updater.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -141,16 +141,17 @@ fun App(vm: SessionViewModel, onPickFolder: () -> Unit, onGrantFiles: () -> Unit
                 when (val s = screen) {
                     Screen.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     Screen.NeedPermission -> Message(
-                        "Training reads and writes your training folder directly, so it needs access to all files.",
+                        "Training keeps your training as plain files in a folder you choose. To read and write them, it needs access to all files.",
                         "Grant access", onGrantFiles,
                     )
                     Screen.PickFolder -> Message(
-                        "Pick your training folder: the one with logs, programs and body inside.",
+                        "Pick your training folder: the one that holds the programs, logs and body folders.",
                         "Pick folder", onPickFolder,
                     )
                     is Screen.Problem -> Message(s.message, "Pick another folder", onPickFolder)
-                    is Screen.Home -> HomeScreen(vm, s, onPickFolder)
-                    is Screen.Session -> SessionScreen(vm, s, onPickFolder)
+                    is Screen.Home -> HomeScreen(vm, s)
+                    Screen.Settings -> SettingsScreen(vm, onPickFolder, onPickBackupFolder)
+                    is Screen.Session -> SessionScreen(vm, s)
                     is Screen.History -> HistoryScreen(vm, s)
                     is Screen.Maxes -> MaxesScreen(vm, s)
                 }
@@ -277,11 +278,11 @@ private fun valueLabel(p: PrescribedLine): String = when (p.sets?.targets?.first
     else -> "reps"
 }
 
-// ---- home: the programs ---------------------------------------------------------------------------
+// ---- home: one program, bodyweight, history -------------------------------------------------------
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HomeScreen(vm: SessionViewModel, s: Screen.Home, onPickFolder: () -> Unit) {
+private fun HomeScreen(vm: SessionViewModel, s: Screen.Home) {
     var menu by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -291,11 +292,11 @@ private fun HomeScreen(vm: SessionViewModel, s: Screen.Home, onPickFolder: () ->
         val m = s.message ?: return@LaunchedEffect
         if (s.maxesHint) {
             val r = snackbar.showSnackbar(m, actionLabel = "Maxes", duration = SnackbarDuration.Long)
-            if (r == SnackbarResult.ActionPerformed) vm.openMaxes()
+            if (r == SnackbarResult.ActionPerformed) vm.openMaxes(s.selected)
         } else snackbar.showSnackbar(m)
     }
-    var askBodyweight by remember { mutableStateOf(false) }
-    if (askBodyweight) BodyweightDialog(vm.latestBodyweight(), onDismiss = { askBodyweight = false }) { askBodyweight = false; vm.logBodyweight(it) }
+    NoticeEffect(vm, snackbar)
+    if (vm.askBodyweight) BodyweightDialog(vm.latestBodyweight(), onDismiss = { vm.askBodyweight = false }) { vm.askBodyweight = false; vm.logBodyweight(it) }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -320,23 +321,9 @@ private fun HomeScreen(vm: SessionViewModel, s: Screen.Home, onPickFolder: () ->
                 actions = {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Menu") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("History and progress") }, onClick = { menu = false; vm.openHistory() })
-                        DropdownMenuItem(text = { Text("Maxes") }, onClick = { menu = false; vm.openMaxes() })
-                        DropdownMenuItem(text = { Text("Log bodyweight") }, onClick = { menu = false; askBodyweight = true })
-                        DropdownMenuItem(
-                            text = { Text("Floating rest timer") },
-                            trailingIcon = { Switch(checked = vm.bubble, onCheckedChange = null) },
-                            onClick = {
-                                menu = false
-                                val on = !vm.bubble
-                                vm.toggleBubble(on)
-                                // drawing over other apps needs a permission granted in system settings
-                                if (on && !Settings.canDrawOverlays(context)) {
-                                    context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
-                                }
-                            },
-                        )
-                        DropdownMenuItem(text = { Text("Pick another folder") }, onClick = { menu = false; onPickFolder() })
+                        DropdownMenuItem(text = { Text("Maxes") }, onClick = { menu = false; vm.openMaxes(s.selected) })
+                        DropdownMenuItem(text = { Text("Back up now") }, enabled = !vm.backingUp, onClick = { menu = false; vm.backup() })
+                        DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; vm.openSettings() })
                     }
                 },
             )
@@ -354,7 +341,7 @@ private fun HomeScreen(vm: SessionViewModel, s: Screen.Home, onPickFolder: () ->
                         async { Updater.check(context, force = true) }.await()
                     }
                     refreshing = false
-                    snackbar.showSnackbar(if (update != null) "Files reloaded. Version $update is available" else "Files reloaded. App is up to date")
+                    snackbar.showSnackbar(if (update != null) "Files reloaded. Version $update is available" else "Files reloaded. The app is up to date")
                 }
             },
             modifier = Modifier.fillMaxSize().padding(padding),
@@ -364,15 +351,70 @@ private fun HomeScreen(vm: SessionViewModel, s: Screen.Home, onPickFolder: () ->
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(s.programs, key = { it.file }) { c -> ProgramItem(c, onContinue = { f -> vm.openProgram(f) }) { vm.openProgram(c.file) } }
-                s.progress?.let { p -> item(key = "progress") { ProgressItem(p) { vm.openHistory() } } }
+                item(key = "program") {
+                    ProgramItem(
+                        s.program, s.programs,
+                        onSelect = { vm.selectProgram(it) },
+                        onContinue = { f -> vm.openProgram(f) },
+                        onMaxes = { vm.openMaxes(s.selected) },
+                    ) { vm.openProgram(s.program.file) }
+                }
+                item(key = "tiles") {
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Tile(
+                            "Bodyweight",
+                            s.bodyweight?.let { "${fmtNum(it.second)} kg" } ?: "Log it",
+                            s.bodyweight?.let { it.first.pretty().replaceFirstChar(Char::uppercase) } ?: "Nothing logged yet",
+                            Modifier.weight(1f),
+                        ) { vm.askBodyweight = true }
+                        Tile(
+                            "History",
+                            s.progress?.let { "${it.weekSets} sets" } ?: "Nothing yet",
+                            if (s.progress != null) "Working sets this week" else "Logged sessions show here",
+                            Modifier.weight(1f),
+                        ) { vm.openHistory() }
+                    }
+                }
             }
         }
     }
 }
 
+/** Shows [SessionViewModel.notice] (backup done, …) once in [snackbar]. */
 @Composable
-private fun ProgramItem(c: ProgramCard, onContinue: (String) -> Unit, onOpen: () -> Unit) {
+internal fun NoticeEffect(vm: SessionViewModel, snackbar: SnackbarHostState) {
+    LaunchedEffect(vm.notice) {
+        val n = vm.notice ?: return@LaunchedEffect
+        vm.noticeShown()
+        snackbar.showSnackbar(n)
+    }
+}
+
+/** A small outlined card: a label, a big value and a line under it. */
+@Composable
+private fun Tile(label: String, value: String, sub: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(24.dp),
+        colors = outlinedCardColors(),
+        border = BorderStroke(hairline, lineColor()),
+        modifier = modifier.fillMaxHeight(),
+    ) {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+            Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(4.dp))
+            Text(value, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+        }
+    }
+}
+
+@Composable
+private fun ProgramItem(
+    c: ProgramCard, all: List<ProgramCard>,
+    onSelect: (String) -> Unit, onContinue: (String) -> Unit, onMaxes: () -> Unit, onOpen: () -> Unit,
+) {
+    var picking by remember { mutableStateOf(false) }
     Card(
         onClick = onOpen,
         shape = RoundedCornerShape(24.dp),
@@ -382,7 +424,34 @@ private fun ProgramItem(c: ProgramCard, onContinue: (String) -> Unit, onOpen: ()
     ) {
         Column(Modifier.padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(c.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                // the name picks another program when there is more than one
+                Box(Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = if (all.size > 1) Modifier.clip(RoundedCornerShape(8.dp)).clickable { picking = true } else Modifier,
+                    ) {
+                        Text(c.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        if (all.size > 1) Icon(Icons.Default.ArrowDropDown, "Pick a program", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    DropdownMenu(expanded = picking, onDismissRequest = { picking = false }) {
+                        all.forEach { p ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(p.name, fontWeight = if (p.file == c.file) FontWeight.SemiBold else FontWeight.Normal)
+                                        Text(
+                                            (if (p.inProgress) "In progress · " else "Next: ") + p.session,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                },
+                                trailingIcon = { if (p.file == c.file) Icon(Icons.Default.Check, null) },
+                                onClick = { picking = false; onSelect(p.file) },
+                            )
+                        }
+                    }
+                }
                 if (c.inProgress) Pill("In progress", MaterialTheme.colorScheme.primary)
                 else if (c.deload) Pill("Deload", MaterialTheme.colorScheme.tertiary)
             }
@@ -393,34 +462,26 @@ private fun ProgramItem(c: ProgramCard, onContinue: (String) -> Unit, onOpen: ()
             )
             Spacer(Modifier.height(16.dp))
             Text("NEXT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-            Text(c.session, style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.height(4.dp))
-            val shown = c.exercises.take(4)
-            Text(
-                shown.joinToString(" · ") + if (c.exercises.size > shown.size) "  +${c.exercises.size - shown.size}" else "",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Text(c.session, style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(16.dp))
-            // filled only when there is something to get back to
             val content: @Composable RowScope.() -> Unit = {
                 Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(if (c.inProgress) "Resume" else "Start")
             }
-            if (c.inProgress) Button(onClick = onOpen, modifier = Modifier.fillMaxWidth(), content = content)
-            else OutlinedButton(onClick = onOpen, modifier = Modifier.fillMaxWidth(), border = BorderStroke(hairline, MaterialTheme.colorScheme.outline), content = content)
+            Button(onClick = onOpen, modifier = Modifier.fillMaxWidth().height(52.dp), content = content)
             // the program has ended; its preamble names the next one
             c.continueWith?.let { (file, name) ->
                 Text(
-                    "Program finished",
+                    "This program is finished",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 12.dp),
                 )
-                Button(onClick = { onContinue(file) }, modifier = Modifier.fillMaxWidth()) { Text("Continue with $name") }
+                OutlinedButton(onClick = { onContinue(file) }, modifier = Modifier.fillMaxWidth(), border = BorderStroke(hairline, MaterialTheme.colorScheme.outline)) { Text("Continue with $name") }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
+                SmallAction("Maxes", onMaxes)
             }
         }
     }
@@ -440,7 +501,7 @@ internal fun Pill(text: String, color: Color = Color.Unspecified, modifier: Modi
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SessionScreen(vm: SessionViewModel, s: Screen.Session, onPickFolder: () -> Unit) {
+private fun SessionScreen(vm: SessionViewModel, s: Screen.Session) {
     // the screen stays on while a session is open
     val view = LocalView.current
     DisposableEffect(Unit) {
@@ -470,7 +531,7 @@ private fun SessionScreen(vm: SessionViewModel, s: Screen.Session, onPickFolder:
         topBar = {
             Column {
                 TopAppBar(
-                    navigationIcon = { IconButton(onClick = { vm.home() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Programs") } },
+                    navigationIcon = { IconButton(onClick = { vm.home() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Home") } },
                     title = {
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -495,11 +556,10 @@ private fun SessionScreen(vm: SessionViewModel, s: Screen.Session, onPickFolder:
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Menu") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             s.sessions.filter { it != pos.session }.forEach { name ->
-                                DropdownMenuItem(text = { Text("Do $name instead") }, onClick = { menu = false; vm.switchSession(name) })
+                                DropdownMenuItem(text = { Text("Switch to $name") }, onClick = { menu = false; vm.switchSession(name) })
                             }
                             if (s.sessions.size > 1) HorizontalDivider()
-                            DropdownMenuItem(text = { Text("Start over") }, onClick = { menu = false; vm.discardDraft() })
-                            DropdownMenuItem(text = { Text("Pick another folder") }, onClick = { menu = false; onPickFolder() })
+                            DropdownMenuItem(text = { Text("Clear entries and start over") }, onClick = { menu = false; vm.discardDraft() })
                         }
                     },
                 )
@@ -934,7 +994,7 @@ private fun FocusPage(vm: SessionViewModel, s: Screen.Session, tick: (Int, Int) 
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
             vm.lastDone?.let { UndoButton(vm, it) }
             Spacer(Modifier.weight(1f))
-            p.miniRest?.let { r -> SmallAction("Mini ${durationText(r.seconds.toDouble())}") { vm.startTimer(r.seconds.toLong(), "Mini-set: ${p.name}") } }
+            p.miniRest?.let { r -> SmallAction("Mini-set rest ${durationText(r.seconds.toDouble())}") { vm.startTimer(r.seconds.toLong(), "Mini-set: ${p.name}") } }
             // only worth offering when something else is left to do first
             if (steps.any { st -> st.line !in block }) {
                 SmallAction(if (block.count() > 1) "Skip superset" else "Skip for now") { vm.skip(cur.line) }
@@ -1113,7 +1173,7 @@ private fun LineCard(vm: SessionViewModel, s: Screen.Session, i: Int, p: Prescri
 
             p.miniRest?.let { r ->
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End) {
-                    SmallAction("Mini ${durationText(r.seconds.toDouble())}") { vm.startTimer(r.seconds.toLong(), "Mini-set: ${p.name}") }
+                    SmallAction("Mini-set rest ${durationText(r.seconds.toDouble())}") { vm.startTimer(r.seconds.toLong(), "Mini-set: ${p.name}") }
                 }
             }
             if (noteOpen) {

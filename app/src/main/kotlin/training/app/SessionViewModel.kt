@@ -70,7 +70,6 @@ data class ProgramCard(
     val micro: Int,
     val deload: Boolean,
     val lastDone: Day?,
-    val exercises: List<String>,
     val inProgress: Boolean,
     /** The program has ended and its preamble names the next one: (file, name). */
     val continueWith: Pair<String, String>? = null,
@@ -81,18 +80,28 @@ sealed interface Screen {
     data object NeedPermission : Screen
     data object Loading : Screen
     data class Problem(val message: String) : Screen
-    /** [maxesHint]: the session just saved ended a wave, so the message offers the maxes screen. */
+    /**
+     * One program at a time ([selected], picked among [programs]), bodyweight and history.
+     * [maxesHint]: the session just saved ended a wave, so the message offers the maxes screen.
+     */
     data class Home(
         val programs: List<ProgramCard>,
+        val selected: String,
         val message: String? = null,
         val progress: ProgressSummary? = null,
         val maxesHint: Boolean = false,
-    ) : Screen
+        val bodyweight: Pair<Day, Double>? = null,
+    ) : Screen {
+        val program: ProgramCard get() = programs.firstOrNull { it.file == selected } ?: programs.first()
+    }
+
+    /** Data folder, backups, floating timer, updates. */
+    data object Settings : Screen
 
     /** Maxes of one program, with the best estimated 1RM of the last 8 weeks next to each (numbers only). */
     data class Maxes(val programFile: String, val programName: String, val maxes: List<MaxInfo>, val recentBest: Map<String, Double>) : Screen
 
-    /** History and progress: the exercise list and weekly volume, or one exercise when [exercise] is set. */
+    /** History: the exercise list, volume and the combined log, or one exercise when [exercise] is set. */
     data class History(val ws: Workspace, val exercise: String? = null, val tab: Int = 0) : Screen
     data class Session(
         val next: NextSession,
@@ -147,7 +156,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
             runCatching {
                 val dir = File(folder)
                 require(File(dir, "logs").isDirectory || File(dir, "programs").isDirectory) {
-                    "No logs/ or programs/ in $folder"
+                    "There is no logs or programs folder in $folder"
                 }
                 val all = DataFolder(dir).readAll()
                 all to Workspace.load(all)
@@ -159,11 +168,79 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun sessionNames(p: Program) = p.mesos.flatMap { m -> m.sessions.map { it.name.lowercase() } }.toSet()
 
-    /** The program list, each with its next session. */
+    /** The home screen: the selected program with its next session, bodyweight and history. */
     fun home(message: String? = null, resume: Boolean = false, maxesHint: Boolean = false) {
         if (_screen.value !is Screen.Home) _screen.value = Screen.Loading
         viewModelScope.launch { showHome(message, resume, maxesHint) }
     }
+
+    /** The bodyweight dialog is open (from the tile, or straight away from the bodyweight widget). */
+    var askBodyweight by mutableStateOf(false)
+
+    /** Picks the program the home screen (and the widget) shows. */
+    fun selectProgram(file: String) {
+        prefs.program = file
+        (_screen.value as? Screen.Home)?.let { _screen.value = it.copy(selected = file, message = null, maxesHint = false) }
+        BaseWidget.refreshAll(getApplication())
+    }
+
+    /** Where a widget tap leads: the session, the volume page, the bodyweight dialog or home. */
+    fun openFrom(target: String) {
+        resumed = true
+        when {
+            !Environment.isExternalStorageManager() -> _screen.value = Screen.NeedPermission
+            prefs.folder == null -> _screen.value = Screen.PickFolder
+            // a session in progress is resumed, whichever program it belongs to; else the selected program
+            target == TARGET_SESSION -> viewModelScope.launch {
+                val ws = readWorkspace() ?: return@launch
+                val draftName = restoredSessionName(today())?.lowercase()
+                val p = ws.programs.firstOrNull { draftName != null && draftName in sessionNames(it) }
+                    ?: ws.programs.firstOrNull { it.file == prefs.program } ?: pickProgram(ws)
+                if (p != null) openProgram(p.file) else home()
+            }
+            target == TARGET_VOLUME -> openHistory(tab = 1, reload = true)
+            target == TARGET_BODYWEIGHT -> { askBodyweight = true; home() }
+            else -> home()
+        }
+    }
+
+    fun openSettings() { _screen.value = Screen.Settings }
+
+    private var backupPath by mutableStateOf(prefs.backupFolder)
+    val backupFolder: String get() = backupPath ?: defaultBackupFolder().path
+    val backupIsDefault: Boolean get() = backupPath == null
+    var lastBackup by mutableStateOf(prefs.lastBackup)
+        private set
+    val folder: String? get() = prefs.folder
+
+    /** A folder picked for backups; null goes back to the Download folder. */
+    fun backupFolderPicked(path: String?) { prefs.backupFolder = path; backupPath = path }
+
+    /** A short message for the screen on show (snackbar), cleared once shown. */
+    var notice by mutableStateOf<String?>(null)
+
+    fun noticeShown() { notice = null }
+
+    var backingUp by mutableStateOf(false)
+        private set
+
+    /** Zips the data folder into the backup folder (the Download folder unless changed in Settings). */
+    fun backup() {
+        val folder = prefs.folder ?: return
+        if (backingUp) return
+        backingUp = true
+        viewModelScope.launch {
+            val dest = File(backupFolder)
+            val result = withContext(Dispatchers.IO) { runCatching { DataFolder(File(folder)).backup(dest, today()) } }
+            backingUp = false
+            notice = result.fold(
+                { f -> prefs.lastBackup = System.currentTimeMillis(); lastBackup = prefs.lastBackup; "Backup saved: ${f.name} (${sizeText(f.length())}) in ${dest.name}" },
+                { "Backup failed: ${it.message}" },
+            )
+        }
+    }
+
+    private fun defaultBackupFolder() = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
 
     /** Pull to refresh on the home screen: reads the folder again (new or changed files). */
     suspend fun refreshHome() = showHome()
@@ -191,23 +268,29 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                         micro = next.position.micro,
                         deload = next.deload,
                         lastDone = ws.sessions.lastOrNull { it.name?.lowercase() in names && !it.settings.noCount && trained(it) }?.date,
-                        exercises = next.lines.map { it.name },
                         inProgress = draftName != null && draftName in names,
                         continueWith = if (next.notes.any { it.startsWith("program finished") }) nextProgram(ws, p)?.let { it.file to it.name } else null,
                     )
                 }.getOrNull()
             }
-            val current = prefs.program ?: pickProgram(ws)?.file
-            _screen.value = Screen.Home(cards.sortedByDescending { it.file == current }, message, progressSummary(ws, date), maxesHint)
+            if (cards.isEmpty()) return run { _screen.value = Screen.Problem("No program in ${prefs.folder}/programs could be read") }
+            // the program picked (or last started), then one with a session in progress, then the one logged last
+            val selected = prefs.program?.takeIf { f -> cards.any { it.file == f } }
+                ?: cards.firstOrNull { it.inProgress }?.file
+                ?: pickProgram(ws)?.file?.takeIf { f -> cards.any { it.file == f } }
+                ?: cards.first().file
+            val bw = ws.body.lastOrNull { "bw" in it.values }?.let { it.date to it.values.getValue("bw") }
+            _screen.value = Screen.Home(cards, selected, message, progressSummary(ws, date), maxesHint, bw)
         }
     }
 
     // ---- history ---------------------------------------------------------------------------------
 
-    fun openHistory() {
+    /** [reload]: read the folder again (opened from a widget, files may have synced meanwhile). */
+    fun openHistory(tab: Int = 0, reload: Boolean = false) {
         viewModelScope.launch {
-            val ws = workspace ?: readWorkspace() ?: return@launch
-            _screen.value = Screen.History(ws)
+            val ws = (if (reload) null else workspace) ?: readWorkspace() ?: return@launch
+            _screen.value = Screen.History(ws, tab = tab)
         }
     }
 
@@ -233,12 +316,10 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     fun closeExercise() { (_screen.value as? Screen.History)?.let { _screen.value = it.copy(exercise = null) } }
 
     fun openProgram(file: String) {
-        if (prefs.program != file) {
-            // a draft belongs to one program's session; starting another program replaces it
-            val draftName = prefs.draft?.let { parseLog(it, "draft").value.firstOrNull()?.name?.lowercase() }
-            val target = workspace?.programs?.firstOrNull { it.file == file }
-            if (draftName != null && target != null && draftName !in sessionNames(target)) prefs.draft = null
-        }
+        // a draft belongs to one program's session; starting another program replaces it
+        val draftName = prefs.draft?.let { parseLog(it, "draft").value.firstOrNull()?.name?.lowercase() }
+        val target = workspace?.programs?.firstOrNull { it.file == file }
+        if (draftName != null && target != null && draftName !in sessionNames(target)) prefs.draft = null
         prefs.program = file
         load()
     }
@@ -436,8 +517,8 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
             saved.onSuccess {
                 prefs.draft = null
                 stopTimer()
-                TrainingWidget.refresh(getApplication())
-                home(message = if (wave) "Saved logs/${it.name}. That was the end of the wave" else "Saved logs/${it.name}", maxesHint = wave)
+                BaseWidget.refreshAll(getApplication())
+                home(message = if (wave) "Saved logs/${it.name}. That was the last session of the wave" else "Saved logs/${it.name}", maxesHint = wave)
             }.onFailure {
                 _screen.value = s.copy(message = "Could not save: ${it.message}")
             }
@@ -482,7 +563,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         val line = "!max $name @${fmtNum(max)}" + (tm?.let { " tm${fmtNum(it)}%" } ?: "")
         viewModelScope.launch {
             val ok = withContext(Dispatchers.IO) { runCatching { DataFolder(File(folder)).appendToLog(today(), settingsBlock(today(), listOf(line))) }.isSuccess }
-            if (ok) TrainingWidget.refresh(getApplication())
+            if (ok) BaseWidget.refreshAll(getApplication())
             openMaxes(s.programFile)
         }
     }
@@ -501,8 +582,20 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                     f.writeBody(date.year, addBodyweight(f.readBody(date.year), date, bw))
                 }.isSuccess
             }
+            if (ok) BaseWidget.refreshAll(getApplication())
             home(message = if (ok) "Bodyweight ${fmtNum(bw)} kg saved" else "Could not save the bodyweight")
         }
+    }
+
+    /** How the volume page counts: kept between visits. */
+    var volumeView by mutableStateOf(
+        VolumeView(Period.of(prefs.volPeriod), prefs.volLength, Period.of(prefs.volUnit), Shown.entries.firstOrNull { it.key == prefs.volNumber } ?: Shown.LATEST),
+    )
+        private set
+
+    fun setVolume(v: VolumeView) {
+        volumeView = v
+        prefs.volPeriod = v.period.key; prefs.volLength = v.length; prefs.volUnit = v.unit.key; prefs.volNumber = v.shown.key
     }
 
     var bubble by mutableStateOf(prefs.bubble)
@@ -562,7 +655,42 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 /** A rest written on a superset line that is not its last: the pause before the next exercise of the round. */
 fun innerRest(p: PrescribedLine) = p.source.settings.rest?.takeIf { it.seconds > 0 }
 
-/** The home screen's progress card: hard sets this week (Monday on) and the most recent exercises. */
+/** A calendar period: a bar on the volume page, or the unit of its range. */
+enum class Period(val key: String, val one: String, val many: String, val adjective: String) {
+    DAY("day", "day", "days", "Daily"), WEEK("week", "week", "weeks", "Weekly"), MONTH("month", "month", "months", "Monthly");
+
+    /** First day of the period [d] is in (weeks start on Monday). */
+    fun start(d: LocalDate): LocalDate = when (this) {
+        DAY -> d
+        WEEK -> d.minusDays((d.dayOfWeek.value - 1).toLong())
+        MONTH -> d.withDayOfMonth(1)
+    }
+
+    fun plus(d: LocalDate, n: Long): LocalDate = when (this) {
+        DAY -> d.plusDays(n)
+        WEEK -> d.plusWeeks(n)
+        MONTH -> d.plusMonths(n)
+    }
+
+    companion object { fun of(key: String) = entries.firstOrNull { it.key == key } ?: WEEK }
+}
+
+/** The number at the end of each volume row. */
+enum class Shown(val key: String, val label: String) { LATEST("latest", "Latest"), AVERAGE("average", "Average"), TOTAL("total", "Total") }
+
+/** Volume page: a bar per [period] over the last [length] [unit]s (0: since the first log), each row ending in [shown]. */
+data class VolumeView(val period: Period, val length: Int, val unit: Period, val shown: Shown)
+
+const val TARGET_SESSION = "session"
+const val TARGET_VOLUME = "volume"
+const val TARGET_BODYWEIGHT = "bodyweight"
+
+fun sizeText(bytes: Long): String = when {
+    bytes >= 1 shl 20 -> "%.1f MB".format(bytes / 1048576.0)
+    else -> "${(bytes + 1023) / 1024} KB"
+}
+
+/** The home screen's history button: working sets this week (Monday on) and the most recent exercises. */
 data class ProgressSummary(val weekSets: Int, val recent: List<String>)
 
 fun progressSummary(ws: Workspace, today: Day): ProgressSummary? {

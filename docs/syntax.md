@@ -415,7 +415,7 @@ B. Curl @ 3x10 j2.5 [@15 10,10,10]
 Sometimes a log needs exercises and weights that were not a training session: starting weights for a new program, what you know you can lift, or old training typed in from memory. Mark them `nocount`. A line that is not counted:
 
 - does feed the next session: its weight is the working weight, its result counts for progression, and it carries tags, jumps and aliases like any line;
-- does not count as training: no hard sets in weekly volume, no best set, estimated 1RM or PR, and the app's history lists it greyed as "Not counted";
+- does not count as training: no working sets in volume, no best set, estimated 1RM or PR, and the app's history lists it greyed as "Not counted";
 - never moves a program on: a not-counted session with a program session's name does not advance the rotation.
 
 There are three ways to mark it, from narrowest to widest:

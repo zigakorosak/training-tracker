@@ -23,7 +23,7 @@ trening --dir DIR COMMAND
 | `next --program NAME --date YYYY-MM-DD` | for a given program or date |
 | `next --deload` / `--no-deload` | force or skip a deload |
 | `history EXERCISE` | every logged session of one exercise, with best set and estimated 1RM |
-| `volume [WEEKS]` | hard sets per muscle tag per week (default 8 weeks) |
+| `volume [WEEKS]` | working sets per muscle tag per week (default 8 weeks) |
 | `runs` | numbered stretches of training on one program, to pick a combined log range from |
 | `combined` | every session from the first to the last logged day in one file, state on top |
 | `combined --from DATE --to DATE` | only that range |

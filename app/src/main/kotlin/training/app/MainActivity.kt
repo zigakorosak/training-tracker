@@ -21,10 +21,18 @@ class MainActivity : ComponentActivity() {
         uri?.let { DataFolder.pathFromTreeUri(it) }?.let { vm.folderPicked(it) }
     }
 
+    private val pickBackupFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let { DataFolder.pathFromTreeUri(it) }?.let { vm.backupFolderPicked(it) }
+    }
+
+    /** Where a widget tap asked to go; handled in onResume, after onCreate or onNewIntent. */
+    private var target: String? = null
+
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) target = intent?.getStringExtra(EXTRA_OPEN)
         enableEdgeToEdge()
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -34,6 +42,7 @@ class MainActivity : ComponentActivity() {
                 App(
                     vm = vm,
                     onPickFolder = { pickFolder.launch(null) },
+                    onPickBackupFolder = { pickBackupFolder.launch(null) },
                     onGrantFiles = {
                         startActivity(
                             Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")),
@@ -44,14 +53,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        target = intent.getStringExtra(EXTRA_OPEN)
+    }
+
     override fun onResume() {
         super.onResume()
-        // back from the permission screen or the folder picker; a session, history or maxes are left alone
+        target?.let { target = null; vm.openFrom(it); return }
+        // back from the permission screen or a folder picker; a session, history, maxes or settings are left alone
         val s = vm.screen.value
-        if (s !is Screen.Session && s !is Screen.History && s !is Screen.Maxes) vm.start()
+        if (s !is Screen.Session && s !is Screen.History && s !is Screen.Maxes && s !is Screen.Settings) vm.start()
     }
 
     // the floating rest timer shows only while the app is out of sight
     override fun onStart() { super.onStart(); RestTimerService.appVisible = true }
     override fun onStop() { super.onStop(); RestTimerService.appVisible = false }
+
+    companion object {
+        /** Intent extra: what to open (TARGET_SESSION, TARGET_VOLUME, TARGET_BODYWEIGHT), from a widget. */
+        const val EXTRA_OPEN = "open"
+    }
 }

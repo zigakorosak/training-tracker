@@ -16,14 +16,19 @@ fun setsDone(ex: ExerciseLine, myoWeight: Int = 3): Int {
     return if (myo) n * myoWeight else n
 }
 
+/** Working sets of one period: [week] is the period's first day (a Monday for weeks). */
 data class WeekVolume(val week: Day, val sets: Map<String, Int>, val untagged: Map<String, Int>)
 
+/** Working sets per muscle tag per week (Monday start). */
+fun weeklyVolume(ws: Workspace): List<WeekVolume> = volume(ws) { it.weekStart() }
+
 /**
- * Hard sets per muscle tag per week (Monday start).
+ * Working sets per muscle tag per period; [period] maps a day to the first day of its period
+ * (`{ it }` for days, `Day::weekStart`, `Day::monthStart`).
  * Tags come from log lines and `!tags` settings and are sticky per exercise; exercises never tagged
  * in the logs fall back to the tags of the same exercise in a program file. `#none` = counts nowhere.
  */
-fun weeklyVolume(ws: Workspace): List<WeekVolume> {
+fun volume(ws: Workspace, period: (Day) -> Day): List<WeekVolume> {
     val programTags = mutableMapOf<String, List<String>>()
     for (p in ws.programs) for (m in p.mesos) for (s in m.sessions) for (ex in s.exercises) {
         if (ex.tags.isNotEmpty()) {
@@ -54,7 +59,7 @@ fun weeklyVolume(ws: Workspace): List<WeekVolume> {
         val n = setsDone(ex)
         if (n == 0) continue
         val tags = sticky[k] ?: programTags[k]
-        val (tagged, untagged) = weeks.getOrPut(s.date.weekStart().epochDay) { mutableMapOf<String, Int>() to mutableMapOf() }
+        val (tagged, untagged) = weeks.getOrPut(period(s.date).epochDay) { mutableMapOf<String, Int>() to mutableMapOf() }
         if (tags == null) untagged[ws.canonical(name)] = (untagged[ws.canonical(name)] ?: 0) + n
         for (t in tags ?: emptyList()) tagged[t] = (tagged[t] ?: 0) + n
     }
