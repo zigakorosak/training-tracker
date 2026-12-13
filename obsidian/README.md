@@ -1,6 +1,6 @@
 # Obsidian plugin
 
-Shows your training inside Obsidian, from a data folder in your vault: the next session, a log to fill in, history, weekly volume and combined logs. It runs on desktop and on mobile Obsidian (Android and iPhone). It uses the same parser as the app and the command line tool, compiled to JavaScript.
+Shows your training inside Obsidian, from a data folder in your vault: the next session, a log to fill in, history, volume and combined logs. It runs on desktop and on mobile Obsidian (Android and iPhone). It uses the same parser as the app and the command line tool, compiled to JavaScript.
 
 ## What it does
 
@@ -26,9 +26,11 @@ Open it with the dumbbell icon in the ribbon or the command **Open training view
 - Tap one for its sessions, best estimated 1RM and a chart (tap a point to read it).
 - `nocount` lines show as "Not counted".
 
-**Volume:** hard sets per muscle tag for 8 weeks. ‹ › pages through earlier weeks.
+**Volume:** working sets per muscle tag, a column per day, week or month. Choose the range (any number of days, weeks or months, or all), the end date (‹ › page through earlier ranges) and the last column: this period, the average per period or the total. The choice is kept, and the app offers the same.
 
 **Problems:** parse errors and warnings. Tap one to open the file at that line.
+
+**Log bodyweight** (button under the next session, or the command **Log today's bodyweight**): adds today's weight to `body/bw-YYYY.md`, in its `bw` column, as the app does.
 
 **Combined log** (button in History, or the command **Create combined log**):
 - Writes every session between two dates into `generated/log-FROM-to-TO.md` and opens it.

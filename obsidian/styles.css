@@ -42,3 +42,7 @@
 .training-sets input { text-align: center; padding: 4px; }
 .training-weight { width: 5em; font-weight: 600; }
 .training-set { width: 3.6em; }
+.training-controls { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 8px 0; font-size: var(--font-ui-small); }
+.training-controls label { display: flex; align-items: center; gap: 6px; color: var(--text-muted); }
+.training-controls input[type=date] { width: auto; }
+.training-scroll { overflow-x: auto; }

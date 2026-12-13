@@ -2,10 +2,10 @@ import {
   App, ItemView, Modal, Notice, Platform, Plugin, PluginSettingTab, Setting, TAbstractFile, TFile, WorkspaceLeaf,
   debounce, moment, normalizePath, setIcon,
 } from 'obsidian'
-import { TrainingData, HistoryItem, FormLineView, logFormOf, fillLogText } from 'training-core'
+import { TrainingData, HistoryItem, FormLineView, logFormOf, fillLogText, addBodyweightText } from 'training-core'
 
 // The Training plugin: reads the data folder (logs/, programs/, body/) with the shared parser and shows
-// the next session, history and weekly volume, and writes a log block to fill in. Numbers only: nothing
+// the next session, history and volume, and writes a log block to fill in. Numbers only: nothing
 // here labels a lift as stalled.
 
 const VIEW = 'training-view'
@@ -19,11 +19,15 @@ interface Settings {
   form: boolean
   /** Fill-in form entries not saved yet, by `vault path:line`, so closing Obsidian does not lose them. */
   drafts: Record<string, Draft>
+  /** Volume tab: a column per period (day, week, month) over the last length units (0: all), and the number shown. */
+  volume: VolumeSettings
 }
+
+interface VolumeSettings { period: string, length: number, unit: string, number: string }
 
 interface Draft { name: string, load: string, values: string[] }
 
-const DEFAULTS: Settings = { folder: '', program: '', form: true, drafts: {} }
+const DEFAULTS: Settings = { folder: '', program: '', form: true, drafts: {}, volume: { period: 'week', length: 8, unit: 'week', number: 'latest' } }
 
 type Tab = 'next' | 'log' | 'history' | 'volume' | 'problems'
 
@@ -33,6 +37,7 @@ export default class TrainingPlugin extends Plugin {
 
   async onload() {
     this.settings = { ...DEFAULTS, ...(await this.loadData()) }
+    this.settings.volume = { ...DEFAULTS.volume, ...this.settings.volume }
     this.registerView(VIEW, (leaf) => new TrainingView(leaf, this))
     this.addRibbonIcon('dumbbell', 'Training', () => this.openView())
     this.addCommand({ id: 'open', name: 'Open training view', callback: () => this.openView() })
@@ -42,6 +47,7 @@ export default class TrainingPlugin extends Plugin {
       checkCallback: (checking) => { if (!this.settings.form) return false; if (!checking) this.openView('log'); return true },
     })
     this.addCommand({ id: 'combined', name: 'Create combined log', callback: () => this.combinedLog() })
+    this.addCommand({ id: 'bodyweight', name: "Log today's bodyweight", callback: () => this.logBodyweight() })
     this.addCommand({ id: 'check', name: 'Check training files', callback: () => this.check() })
     this.addSettingTab(new TrainingSettingTab(this.app, this))
 
@@ -124,6 +130,26 @@ export default class TrainingPlugin extends Plugin {
   }
 
   today(): string { return moment().format('YYYY-MM-DD') }
+
+  /** Asks for today's bodyweight and adds it to body/bw-YYYY.md (its bw column), as the app does. */
+  async logBodyweight() {
+    const d = await this.data()
+    new BodyweightModal(this.app, d.latestBodyweight(this.today()) ?? null, async (bw) => {
+      const date = this.today()
+      const path = this.vaultPath(`body/bw-${date.slice(0, 4)}.md`)
+      const file = this.app.vault.getAbstractFileByPath(path)
+      const old = file instanceof TFile ? await this.app.vault.read(file) : null
+      const text = addBodyweightText(old, date, bw)
+      if (text == null) return
+      if (file instanceof TFile) await this.app.vault.modify(file, text)
+      else {
+        const dir = path.slice(0, path.lastIndexOf('/'))
+        if (dir && !this.app.vault.getAbstractFileByPath(dir)) await this.app.vault.createFolder(dir)
+        await this.app.vault.create(path, text)
+      }
+      new Notice(`Bodyweight ${bw} kg saved`)
+    }).open()
+  }
 
   /** Writes the next session as a log block to fill in: logs/DATE.md, added to the end if that file exists. */
   async createLog() {
@@ -277,6 +303,8 @@ class TrainingView extends ItemView {
     const b = el.createEl('button', { text: "Create today's log", cls: 'mod-cta training-wide' })
     b.onclick = () => this.plugin.createLog()
     el.createDiv({ text: `Writes ${this.plugin.vaultPath(`logs/${n.date}.md`)} with every line ready; fill in the [ ] as you go.`, cls: 'training-muted training-small' })
+    const bw = el.createEl('button', { text: 'Log bodyweight', cls: 'training-wide' })
+    bw.onclick = () => this.plugin.logBodyweight()
   }
 
   /** The fill-in form: one box per exercise (a superset shares one), a weight field and a field per set. */
@@ -477,44 +505,103 @@ class TrainingView extends ItemView {
   }
 
   private renderVolume(el: HTMLElement, d: TrainingData) {
-    const WEEKS = 8
+    const vs = this.plugin.settings.volume
     const today = this.plugin.today()
+    const get = (end: string) => d.volume(end, vs.period, vs.length, vs.unit, vs.number)
     if (!this.volumeEnd) {
-      // the window ends this week; with nothing logged in it, at the last week with sets
-      const recent = d.volume(today, WEEKS).tags.length > 0
-      this.volumeEnd = recent ? today : d.lastVolumeWeek() ?? today
+      // the range ends today; with nothing logged in it, at the end of the last week with sets
+      const last = d.lastVolumeWeek()
+      this.volumeEnd = get(today).tags.length > 0 || !last ? today : moment(last).add(6, 'days').format('YYYY-MM-DD')
     }
-    const v = d.volume(this.volumeEnd, WEEKS)
+    const end = this.volumeEnd
+    const v = get(end)
+    const save = async () => { await this.plugin.saveSettings(); this.render() }
+
     const head = el.createDiv('training-line-top')
-    head.createDiv({ text: 'Hard sets per muscle', cls: 'training-name training-grow' })
-    const shift = (weeks: number) => {
-      const end = moment(this.volumeEnd).add(weeks, 'weeks')
-      this.volumeEnd = end.isAfter(moment()) ? today : end.format('YYYY-MM-DD')
-      this.render()
+    head.createDiv({ text: 'Working sets per muscle', cls: 'training-name training-grow' })
+    if (vs.length > 0) {
+      const shift = (n: number) => {
+        const e = d.shiftVolumeEnd(end, vs.length, vs.unit, n)
+        this.volumeEnd = e > today ? today : e
+        this.render()
+      }
+      const prev = head.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'Earlier' } })
+      setIcon(prev, 'chevron-left')
+      prev.onclick = () => shift(-1)
+      const next = head.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'Later' } })
+      setIcon(next, 'chevron-right')
+      next.disabled = end >= today
+      next.onclick = () => shift(1)
     }
-    const prev = head.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'Earlier weeks' } })
-    setIcon(prev, 'chevron-left')
-    prev.onclick = () => shift(-WEEKS)
-    const next = head.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'Later weeks' } })
-    setIcon(next, 'chevron-right')
-    next.onclick = () => shift(WEEKS)
-    el.createDiv({ text: `Weeks starting Monday, ${v.weeks[0]} to ${v.weeks[v.weeks.length - 1]}`, cls: 'training-muted training-small' })
+    el.createDiv({ text: v.periods.length ? `${v.describe} · ${v.periods[0]} to ${end}` : v.describe, cls: 'training-muted training-small' })
+
+    // what to count: columns, range, end, number (kept in the settings; the app has the same choices)
+    const controls = el.createDiv('training-controls')
+    const select = (label: string, options: [string, string][], value: string, set: (v: string) => void) => {
+      const box = controls.createEl('label', { text: label })
+      const sel = box.createEl('select', { cls: 'dropdown' })
+      for (const [val, text] of options) sel.createEl('option', { text, value: val }).selected = val === value
+      sel.onchange = () => set(sel.value)
+      return box
+    }
+    select('Columns', [['day', 'Daily'], ['week', 'Weekly'], ['month', 'Monthly']], vs.period, (x) => { vs.period = x; save() })
+    const range = controls.createEl('label', { text: 'Last' })
+    if (vs.length > 0) {
+      const n = range.createEl('input', { type: 'number', value: String(vs.length), cls: 'training-set' })
+      n.min = '1'; n.max = '365'
+      n.onchange = () => { const x = Math.max(1, Math.min(365, parseInt(n.value) || 1)); vs.length = x; save() }
+    }
+    const unit = range.createEl('select', { cls: 'dropdown' })
+    for (const [val, text] of [['day', 'days'], ['week', 'weeks'], ['month', 'months'], ['all', 'all (since the first log)']]) {
+      unit.createEl('option', { text, value: val }).selected = vs.length === 0 ? val === 'all' : val === vs.unit
+    }
+    unit.onchange = () => {
+      if (unit.value === 'all') vs.length = 0
+      else { vs.unit = unit.value; if (vs.length === 0) vs.length = 8 }
+      save()
+    }
+    const ending = controls.createEl('label', { text: 'Ending' })
+    const date = ending.createEl('input', { type: 'date', value: end })
+    date.max = today
+    date.onchange = () => { if (date.value) { this.volumeEnd = date.value > today ? today : date.value; this.render() } }
+    if (end < today) {
+      const t = ending.createEl('button', { text: 'Today' })
+      t.onclick = () => { this.volumeEnd = today; this.render() }
+    }
+    const one = vs.period
+    select('Number', [['latest', `This ${one}`], ['average', 'Average'], ['total', 'Total']], vs.number, (x) => { vs.number = x; save() })
+
+    el.createDiv({
+      text: vs.number === 'latest' ? `Highlighted: ${end >= today ? `this ${one}` : `the last ${one} of the range`}.`
+        : `The last column is the ${vs.number === 'average' ? `average per ${one}` : 'total of the range'}.`,
+      cls: 'training-muted training-small',
+    })
     if (v.tags.length === 0) {
-      el.createEl('p', { text: 'No tagged sets in these weeks. Tag exercises with #muscle in the program or log to count them.', cls: 'training-muted' })
+      el.createEl('p', {
+        text: d.lastVolumeWeek() ? 'No tagged sets in this range.' : 'Nothing tagged yet. Add a muscle tag like #chest to an exercise in the program or the log to count its sets here.',
+        cls: 'training-muted',
+      })
     } else {
-      const table = el.createEl('table', { cls: 'training-table' })
+      const wrap = el.createDiv('training-scroll')
+      const table = wrap.createEl('table', { cls: 'training-table' })
       const hr = table.createEl('tr')
       hr.createEl('th')
-      for (const w of v.weeks) hr.createEl('th', { text: moment(w).format('D/M') })
+      const thisYear = moment().format('YYYY')
+      for (const p of v.periods) {
+        const m = moment(p)
+        hr.createEl('th', { text: vs.period === 'month' ? m.format(p.startsWith(thisYear) ? 'MMM' : 'MMM YY') : m.format('D/M') })
+      }
+      hr.createEl('th', { text: vs.number === 'latest' ? '' : vs.number === 'average' ? 'Avg' : 'Total' })
       v.tags.forEach((tag, i) => {
         const tr = table.createEl('tr')
         tr.createEl('td', { text: tag, cls: 'training-tag' })
         Array.from(v.counts[i]).forEach((n, j) => {
-          tr.createEl('td', { text: n ? String(n) : '·', cls: j === v.weeks.length - 1 ? 'training-current' : n ? '' : 'training-muted' })
+          tr.createEl('td', { text: n ? String(n) : '·', cls: j === v.periods.length - 1 && vs.number === 'latest' ? 'training-current' : n ? '' : 'training-muted' })
         })
+        if (vs.number !== 'latest') tr.createEl('td', { text: v.numbers[i], cls: 'training-current' })
       })
     }
-    if (v.untagged.length) el.createDiv({ text: `Not tagged: ${v.untagged.join(', ')}`, cls: 'training-muted training-small' })
+    if (v.untagged.length) el.createDiv({ text: `No muscle tag: ${v.untagged.join(', ')}`, cls: 'training-muted training-small' })
   }
 
   private renderProblems(el: HTMLElement, d: TrainingData) {
@@ -537,7 +624,7 @@ class CombinedLogModal extends Modal {
     const el = this.contentEl
     el.addClass('training-view')
     this.titleEl.setText('Combined log')
-    el.createDiv({ text: 'Every session between two dates in one file, with maxes, next session and last weights at the end of the range on top.', cls: 'training-muted training-small' })
+    el.createDiv({ text: 'All sessions between two dates in one file. At the top: the next session, maxes and last weights as of the end date.', cls: 'training-muted training-small' })
     let from = this.d.firstLogDay()!, to = this.d.lastLogDay()!
     const dates = el.createDiv('training-dates')
     const fromIn = dates.createEl('input', { type: 'date', value: from })
@@ -566,7 +653,34 @@ class CombinedLogModal extends Modal {
       this.close()
       await this.plugin.writeCombined(this.d, from, to)
     }
-    el.createDiv({ text: `Writes ${this.plugin.vaultPath('generated')}/log-FROM-to-TO.md; making it again replaces it. The parser never reads generated/.`, cls: 'training-muted training-small' })
+    el.createDiv({ text: `Saved in ${this.plugin.vaultPath('generated')}/log-FROM-to-TO.md, replacing an older file for the same dates. The plugin never reads that folder, so nothing counts twice.`, cls: 'training-muted training-small' })
+  }
+
+  onClose() { this.contentEl.empty() }
+}
+
+/** Today's bodyweight, prefilled with the last one logged. */
+class BodyweightModal extends Modal {
+  constructor(app: App, private latest: number | null, private onSave: (bw: number) => void) { super(app) }
+
+  onOpen() {
+    const el = this.contentEl
+    el.addClass('training-view')
+    this.titleEl.setText('Bodyweight today')
+    const input = el.createEl('input', { type: 'number', value: this.latest != null ? String(this.latest) : '', cls: 'training-weight' })
+    input.step = '0.1'
+    el.createSpan({ text: ' kg' })
+    if (this.latest != null) el.createDiv({ text: `Last logged: ${this.latest} kg`, cls: 'training-muted training-small' })
+    const save = () => {
+      const bw = parseFloat(input.value.replace(',', '.'))
+      if (!(bw >= 20 && bw <= 400)) { new Notice('Enter a weight in kg'); return }
+      this.close()
+      this.onSave(bw)
+    }
+    input.onkeydown = (e) => { if (e.key === 'Enter') save() }
+    const b = el.createEl('button', { text: 'Save', cls: 'mod-cta training-wide' })
+    b.onclick = save
+    window.setTimeout(() => { input.focus(); input.select() }, 0)
   }
 
   onClose() { this.contentEl.empty() }

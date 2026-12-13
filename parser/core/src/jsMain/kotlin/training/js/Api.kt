@@ -45,7 +45,18 @@ class ExerciseInfo(val name: String, val last: String, val sessions: Int, val be
 
 class HistoryItem(val date: String, val result: String, val best: String, val e1rm: Double, val counted: Boolean)
 
-class VolumeView(val weeks: Array<String>, val tags: Array<String>, /** tags x weeks, row by row */ val counts: Array<IntArray>, val untagged: Array<String>)
+/**
+ * Volume for a range: [periods] (first day of each column), [tags] with [counts] (tags x periods, row by row)
+ * and each tag's [numbers] (latest, average or total as asked), [describe] ("Weekly · last 8 weeks") and
+ * [numberLabel] ("average per week").
+ */
+class VolumeView(
+    val periods: Array<String>, val tags: Array<String>, val counts: Array<IntArray>, val numbers: Array<String>,
+    val untagged: Array<String>, val describe: String, val numberLabel: String,
+)
+
+/** The body log [text] (null: no file yet) with today's [bw] added in its bw column (spec: Body log). */
+fun addBodyweightText(text: String?, date: String, bw: Double): String? = Day.parse(date)?.let { addBodyweight(text, it, bw) }
 
 /** Everything in a data folder. [paths] are relative to it (`logs/2026-01-05.md`); [texts] are the file contents. */
 /** A stretch of training from one program; [program] is null when grouped by session name only. */
@@ -130,24 +141,34 @@ class TrainingData(paths: Array<String>, texts: Array<String>) {
 
     fun canonical(name: String): String = ws.canonical(name)
 
-    /** Working sets per muscle tag for [weeks] weeks ending with the week of [endDate] (weeks start on Monday). */
-    fun volume(endDate: String, weeks: Int): VolumeView {
-        val end = (Day.parse(endDate) ?: return VolumeView(emptyArray(), emptyArray(), emptyArray(), emptyArray())).weekStart()
-        val all = weeklyVolume(ws).associateBy { it.week }
-        val days = (weeks - 1 downTo 0).map { end.plusDays(-7L * it) }
-        val tags = days.flatMap { all[it]?.sets?.keys ?: emptySet() }.toSet()
-            .map { t -> t to days.map { all[it]?.sets?.get(t) ?: 0 } }
-            .sortedWith(compareByDescending<Pair<String, List<Int>>> { it.second.last() }.thenByDescending { it.second.sum() })
-        val untagged = days.flatMap { all[it]?.untagged?.entries ?: emptySet() }
-            .groupBy({ it.key }, { it.value }).mapValues { it.value.sum() }.entries.sortedByDescending { it.value }
-            .map { "${it.key} (${it.value})" }
+    /**
+     * Working sets per muscle tag: a column per [period] (day, week, month) over the last [length] [unit]s
+     * ending [endDate] (0: since the first log), with each muscle's [number] (latest, average, total).
+     * Shared with the app (VolumeRange), so both count the same.
+     */
+    fun volume(endDate: String, period: String, length: Int, unit: String, number: String): VolumeView {
+        val end = Day.parse(endDate) ?: return VolumeView(emptyArray(), emptyArray(), emptyArray(), emptyArray(), emptyArray(), "", "")
+        val range = VolumeRange(VolumePeriod.of(period), length, VolumePeriod.of(unit), VolumeNumber.of(number))
+        val t = volumeTable(ws, range, end)
         return VolumeView(
-            days.map { it.toString() }.toTypedArray(),
-            tags.map { it.first }.toTypedArray(),
-            tags.map { it.second.toIntArray() }.toTypedArray(),
-            untagged.toTypedArray(),
+            t.periods.map { it.toString() }.toTypedArray(),
+            t.rows.map { it.tag }.toTypedArray(),
+            t.rows.map { it.counts.toIntArray() }.toTypedArray(),
+            t.rows.map { fmtNum(range.number.of(it.counts)) }.toTypedArray(),
+            t.untagged.map { "${it.first} (${it.second})" }.toTypedArray(),
+            range.describe(),
+            range.number.describe(range.period, false),
         )
     }
+
+    /** The end of the range [n] ranges after the one ending [endDate] (whole periods, months do not drift). */
+    fun shiftVolumeEnd(endDate: String, length: Int, unit: String, n: Int): String {
+        val end = Day.parse(endDate) ?: return endDate
+        return VolumeRange(VolumePeriod.WEEK, length, VolumePeriod.of(unit), VolumeNumber.LATEST).shiftEnd(end, n.toLong()).toString()
+    }
+
+    /** The latest bodyweight on or before [date] in the body log, or null. */
+    fun latestBodyweight(date: String): Double? = Day.parse(date)?.let { ws.bodyweight(it) }
 
     /** The last week with any logged sets (YYYY-MM-DD of its Monday), or null. */
     fun lastVolumeWeek(): String? = weeklyVolume(ws).lastOrNull()?.week?.toString()

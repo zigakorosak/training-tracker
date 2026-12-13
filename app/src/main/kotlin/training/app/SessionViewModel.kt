@@ -588,14 +588,14 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** How the volume page counts: kept between visits. */
-    var volumeView by mutableStateOf(
-        VolumeView(Period.of(prefs.volPeriod), prefs.volLength, Period.of(prefs.volUnit), Shown.entries.firstOrNull { it.key == prefs.volNumber } ?: Shown.LATEST),
+    var volumeRange by mutableStateOf(
+        VolumeRange(VolumePeriod.of(prefs.volPeriod), prefs.volLength, VolumePeriod.of(prefs.volUnit), VolumeNumber.of(prefs.volNumber)),
     )
         private set
 
-    fun setVolume(v: VolumeView) {
-        volumeView = v
-        prefs.volPeriod = v.period.key; prefs.volLength = v.length; prefs.volUnit = v.unit.key; prefs.volNumber = v.shown.key
+    fun setVolume(v: VolumeRange) {
+        volumeRange = v
+        prefs.volPeriod = v.period.key; prefs.volLength = v.length; prefs.volUnit = v.unit.key; prefs.volNumber = v.number.key
     }
 
     var bubble by mutableStateOf(prefs.bubble)
@@ -654,32 +654,6 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
 /** A rest written on a superset line that is not its last: the pause before the next exercise of the round. */
 fun innerRest(p: PrescribedLine) = p.source.settings.rest?.takeIf { it.seconds > 0 }
-
-/** A calendar period: a bar on the volume page, or the unit of its range. */
-enum class Period(val key: String, val one: String, val many: String, val adjective: String) {
-    DAY("day", "day", "days", "Daily"), WEEK("week", "week", "weeks", "Weekly"), MONTH("month", "month", "months", "Monthly");
-
-    /** First day of the period [d] is in (weeks start on Monday). */
-    fun start(d: LocalDate): LocalDate = when (this) {
-        DAY -> d
-        WEEK -> d.minusDays((d.dayOfWeek.value - 1).toLong())
-        MONTH -> d.withDayOfMonth(1)
-    }
-
-    fun plus(d: LocalDate, n: Long): LocalDate = when (this) {
-        DAY -> d.plusDays(n)
-        WEEK -> d.plusWeeks(n)
-        MONTH -> d.plusMonths(n)
-    }
-
-    companion object { fun of(key: String) = entries.firstOrNull { it.key == key } ?: WEEK }
-}
-
-/** The number at the end of each volume row. */
-enum class Shown(val key: String, val label: String) { LATEST("latest", "Latest"), AVERAGE("average", "Average"), TOTAL("total", "Total") }
-
-/** Volume page: a bar per [period] over the last [length] [unit]s (0: since the first log), each row ending in [shown]. */
-data class VolumeView(val period: Period, val length: Int, val unit: Period, val shown: Shown)
 
 const val TARGET_SESSION = "session"
 const val TARGET_VOLUME = "volume"

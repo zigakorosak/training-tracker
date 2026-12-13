@@ -17,9 +17,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.launch
-import training.app.Period
-import training.app.Shown
-import training.app.VolumeView
+import training.syntax.VolumeNumber
+import training.syntax.VolumePeriod
+import training.syntax.VolumeRange
+import training.syntax.volumeTable
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.runtime.produceState
 import androidx.activity.compose.BackHandler
@@ -347,62 +348,28 @@ private fun LocalDate.toDay() = Day(year, monthValue, dayOfMonth)
 private fun Day.toLocal(): LocalDate = LocalDate.of(year, month, day)
 
 /** "12 Dec", "Dec 26" for a month; with the year when it is not this year. */
-private fun Period.label(d: LocalDate): String {
-    val thisYear = d.year == LocalDate.now().year
-    val month = d.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())
-    return if (this == Period.MONTH) month + if (thisYear) "" else " ${d.year % 100}" else d.toDay().short()
-}
-
-/**
- * The periods of the range ending [end]: their first days, oldest first. Calendar ranges: "8 weeks" is this
- * week and the 7 before it, "6 months" this month and the 5 before. [first]: the first log, for "since the start".
- * At most 1000 bars, the newest.
- */
-private fun periodsOf(v: VolumeView, end: LocalDate, first: LocalDate?): List<LocalDate> {
-    val from = if (v.length == 0) first ?: end else v.unit.plus(v.unit.start(end), -(v.length - 1).toLong())
-    val stop = v.period.start(from)
-    val out = mutableListOf<LocalDate>()
-    var d = v.period.start(end)
-    while (!d.isBefore(stop) && out.size < 1000) { out += d; d = v.period.plus(d, -1) }
-    return out.asReversed()
-}
-
-/** The last day of the range [n] ranges after the one ending [end] (calendar periods, so months do not drift). */
-private fun shiftEnd(v: VolumeView, end: LocalDate, n: Long): LocalDate =
-    v.unit.plus(v.unit.plus(v.unit.start(end), n * v.length), 1).minusDays(1)
-
-private fun rangeText(v: VolumeView): String =
-    if (v.length == 0) "since the first log" else "last ${v.length} ${if (v.length == 1) v.unit.one else v.unit.many}"
-
-private fun shownText(v: VolumeView, latestIsNow: Boolean): String = when (v.shown) {
-    Shown.LATEST -> if (latestIsNow) "this ${v.period.one}" else "the last ${v.period.one}"
-    Shown.AVERAGE -> "average per ${v.period.one}"
-    Shown.TOTAL -> "total"
+private fun VolumePeriod.label(d: Day): String {
+    val l = d.toLocal()
+    val month = l.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())
+    return if (this == VolumePeriod.MONTH) month + if (l.year == LocalDate.now().year) "" else " ${l.year % 100}" else d.short()
 }
 
 @Composable
 private fun VolumePage(vm: SessionViewModel, ws: Workspace) {
-    val v = vm.volumeView
-    val all = remember(ws, v.period) { volume(ws) { v.period.start(it.toLocal()).toDay() }.associateBy { it.week.toLocal() } }
-    val today = LocalDate.now()
-    val first = remember(ws) { ws.sessions.firstOrNull()?.date?.toLocal() }
-    // the range ends today; with nothing logged in it, on the last day with sets
-    // kept when the periods or range change; set again by the arrows or the sheet
+    val v = vm.volumeRange
+    val all = remember(ws, v.period) { volume(ws) { v.period.start(it) }.associateBy { it.week } }
+    val today = LocalDate.now().toDay()
+    // the range ends today; with nothing logged in it, on the last day with sets. Kept when the choice changes.
     var end by remember(ws) {
-        val periods = periodsOf(v, today, first)
-        mutableStateOf(if (all.isEmpty() || periods.any { all[it] != null }) today else all.keys.max().let { v.period.plus(it, 1).minusDays(1) })
+        val recent = all.isEmpty() || volumeTable(ws, v, today, all).rows.isNotEmpty()
+        mutableStateOf(if (recent) today else v.period.plus(all.keys.max(), 1).plusDays(-1))
     }
     var choosing by remember { mutableStateOf(false) }
-    val periods = periodsOf(v, end, first)
-    val tags = periods.flatMap { all[it]?.sets?.keys ?: emptySet() }.toSet()
-    val rows = tags.map { t -> t to periods.map { all[it]?.sets?.get(t) ?: 0 } }
-        .sortedWith(compareByDescending<Pair<String, List<Int>>> { it.second.last() }.thenByDescending { it.second.sum() })
-    val untagged = periods.flatMap { all[it]?.untagged?.entries ?: emptySet() }
-        .groupBy({ it.key }, { it.value }).mapValues { it.value.sum() }.entries.sortedByDescending { it.value }
-    val top = rows.maxOfOrNull { r -> r.second.max() }?.coerceAtLeast(1) ?: 1
+    val table = volumeTable(ws, v, end, all)
+    val periods = table.periods
+    val top = table.rows.maxOfOrNull { r -> r.counts.max() }?.coerceAtLeast(1) ?: 1
     val firstLogged = all.keys.minOrNull()
-    val atNow = !end.isBefore(today)
-    val step = { n: Long -> shiftEnd(v, end, n) }
+    val atNow = end >= today
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -414,7 +381,7 @@ private fun VolumePage(vm: SessionViewModel, ws: Workspace) {
                     Column(Modifier.weight(1f)) {
                         Text("Working sets per muscle", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "${v.period.adjective} · ${rangeText(v)}" + (periods.firstOrNull()?.let { "\n${it.toDay().short()} to ${end.toDay().short()}" } ?: ""),
+                            v.describe() + (periods.firstOrNull()?.let { "\n${it.short()} to ${end.short()}" } ?: ""),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -422,32 +389,32 @@ private fun VolumePage(vm: SessionViewModel, ws: Workspace) {
                     Icon(Icons.Default.DateRange, "Choose periods and range", tint = MaterialTheme.colorScheme.primary)
                 }
                 if (v.length > 0) {
-                    IconButton(onClick = { end = step(-1) }, enabled = firstLogged != null && periods.first().isAfter(firstLogged)) {
+                    IconButton(onClick = { end = v.shiftEnd(end, -1) }, enabled = firstLogged != null && periods.first() > firstLogged) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Earlier")
                     }
-                    IconButton(onClick = { end = minOf(today, step(1)) }, enabled = !atNow) {
+                    IconButton(onClick = { end = minOf(today, v.shiftEnd(end, 1)) }, enabled = !atNow) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Later")
                     }
                 }
             }
             Text(
-                "The number is the ${shownText(v, atNow)}. Tap a row for every ${v.period.one}.",
+                "The number is ${v.number.describe(v.period, atNow)}. Tap a row for every ${v.period.one}.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
             )
         }
-        if (rows.isEmpty()) item {
+        if (table.rows.isEmpty()) item {
             Text(
                 if (all.isEmpty()) "Nothing tagged yet. Add a muscle tag like #chest to an exercise in the program or the log to count its sets here."
                 else "No tagged sets in this range.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        items(rows, key = { it.first }) { (tag, counts) -> VolumeRow(tag, counts, top, periods, v) }
-        if (untagged.isNotEmpty()) item {
+        items(table.rows, key = { it.tag }) { r -> VolumeRow(r.tag, r.counts, top, periods, v) }
+        if (table.untagged.isNotEmpty()) item {
             Text(
-                "No muscle tag: " + untagged.joinToString(", ") { "${it.key} (${it.value})" },
+                "No muscle tag: " + table.untagged.joinToString(", ") { "${it.first} (${it.second})" },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 16.dp),
@@ -458,15 +425,11 @@ private fun VolumePage(vm: SessionViewModel, ws: Workspace) {
 }
 
 @Composable
-private fun VolumeRow(tag: String, counts: List<Int>, top: Int, periods: List<LocalDate>, v: VolumeView) {
+private fun VolumeRow(tag: String, counts: List<Int>, top: Int, periods: List<Day>, v: VolumeRange) {
     var open by remember { mutableStateOf(false) }
     val bar = MaterialTheme.colorScheme.primary
     val empty = lineColor()
-    val number = when (v.shown) {
-        Shown.LATEST -> "${counts.last()}"
-        Shown.TOTAL -> "${counts.sum()}"
-        Shown.AVERAGE -> fmtNum(Math.round(counts.sum() * 10.0 / counts.size) / 10.0)
-    }
+    val number = fmtNum(v.number.of(counts))
     Column(Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tag.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.titleSmall, modifier = Modifier.width(110.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -501,23 +464,23 @@ private fun VolumeRow(tag: String, counts: List<Int>, top: Int, periods: List<Lo
 /** What the volume page counts: bars per day, week or month, over which range, ending when, and the number shown. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun VolumeSheet(v: VolumeView, end: LocalDate, today: LocalDate, onEnd: (LocalDate) -> Unit, onDismiss: () -> Unit, onChange: (VolumeView) -> Unit) {
+private fun VolumeSheet(v: VolumeRange, end: Day, today: Day, onEnd: (Day) -> Unit, onDismiss: () -> Unit, onChange: (VolumeRange) -> Unit) {
     var pickingEnd by remember { mutableStateOf(false) }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Bars", style = MaterialTheme.typography.labelLarge, color = muted)
-            Segmented(Period.entries.map { it.adjective }, v.period.ordinal) { onChange(v.copy(period = Period.entries[it])) }
+            Segmented(VolumePeriod.entries.map { it.adjective }, v.period.ordinal) { onChange(v.copy(period = VolumePeriod.entries[it])) }
 
             Text("Range", style = MaterialTheme.typography.labelLarge, color = muted, modifier = Modifier.padding(top = 8.dp))
-            val presets = listOf(7 to Period.DAY, 4 to Period.WEEK, 8 to Period.WEEK, 3 to Period.MONTH, 6 to Period.MONTH, 12 to Period.MONTH, 0 to Period.MONTH)
+            val presets = listOf(7 to VolumePeriod.DAY, 4 to VolumePeriod.WEEK, 8 to VolumePeriod.WEEK, 3 to VolumePeriod.MONTH, 6 to VolumePeriod.MONTH, 12 to VolumePeriod.MONTH, 0 to VolumePeriod.MONTH)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 presets.forEach { (n, u) ->
                     val on = v.length == n && (n == 0 || v.unit == u)
                     FilterChip(
                         selected = on,
                         onClick = { onChange(v.copy(length = n, unit = u)) },
-                        label = { Text(if (n == 0) "All" else if (n == 12 && u == Period.MONTH) "1 year" else "$n ${u.many}") },
+                        label = { Text(if (n == 0) "All" else if (n == 12 && u == VolumePeriod.MONTH) "1 year" else "$n ${u.many}") },
                     )
                 }
             }
@@ -527,30 +490,30 @@ private fun VolumeSheet(v: VolumeView, end: LocalDate, today: LocalDate, onEnd: 
                 Text(if (v.length == 0) "All" else "${v.length}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.width(44.dp), textAlign = TextAlign.Center)
                 OutlinedIconButton(onClick = { onChange(v.copy(length = (v.length + 1).coerceAtMost(365))) }) { Text("+") }
                 Box(Modifier.weight(1f)) {
-                    Segmented(Period.entries.map { it.many }, v.unit.ordinal) { onChange(v.copy(unit = Period.entries[it], length = v.length.coerceAtLeast(1))) }
+                    Segmented(VolumePeriod.entries.map { it.many }, v.unit.ordinal) { onChange(v.copy(unit = VolumePeriod.entries[it], length = v.length.coerceAtLeast(1))) }
                 }
             }
 
             Text("Ending", style = MaterialTheme.typography.labelLarge, color = muted, modifier = Modifier.padding(top = 8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = !end.isBefore(today), onClick = { onEnd(today) }, label = { Text("Today") })
-                FilterChip(selected = end.isBefore(today), onClick = { pickingEnd = true }, label = { Text(if (end.isBefore(today)) end.toDay().short() else "Pick a day") })
+                FilterChip(selected = end >= today, onClick = { onEnd(today) }, label = { Text("Today") })
+                FilterChip(selected = end < today, onClick = { pickingEnd = true }, label = { Text(if (end < today) end.short() else "Pick a day") })
             }
 
             Text("Number at the end of each row", style = MaterialTheme.typography.labelLarge, color = muted, modifier = Modifier.padding(top = 8.dp))
-            Segmented(Shown.entries.map { if (it == Shown.LATEST) "This ${v.period.one}" else if (it == Shown.AVERAGE) "Average" else "Total" }, v.shown.ordinal) {
-                onChange(v.copy(shown = Shown.entries[it]))
+            Segmented(VolumeNumber.entries.map { if (it == VolumeNumber.LATEST) "This ${v.period.one}" else if (it == VolumeNumber.AVERAGE) "Average" else "Total" }, v.number.ordinal) {
+                onChange(v.copy(number = VolumeNumber.entries[it]))
             }
-            val n = periodsOf(v, end, null).size
+            val n = v.periods(end, null).size
             if (n > 90) Text(
                 "$n bars: they get very thin. Weekly or monthly bars read better over a long range.",
                 style = MaterialTheme.typography.bodySmall, color = muted,
             )
         }
     }
-    if (pickingEnd) DayPicker(end.toDay(), onDismiss = { pickingEnd = false }) { d ->
+    if (pickingEnd) DayPicker(end, onDismiss = { pickingEnd = false }) { d ->
         pickingEnd = false
-        onEnd(minOf(today, d.toLocal()))
+        onEnd(minOf(today, d))
     }
 }
 

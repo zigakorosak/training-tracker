@@ -24,6 +24,15 @@ data class Day(val year: Int, val month: Int, val day: Int) : Comparable<Day> {
     /** First day of this date's month. */
     fun monthStart() = Day(year, month, 1)
 
+    /** [n] calendar months on; the day is cut to the month's last day when it has fewer (31 Mar + 1 = 30 Apr). */
+    fun plusMonths(n: Long): Day {
+        val total = year * 12L + (month - 1) + n
+        val y = Math.floorDiv(total, 12L).toInt()
+        val m = (total - y * 12L).toInt() + 1
+        val last = Day(if (m == 12) y + 1 else y, if (m == 12) 1 else m + 1, 1).plusDays(-1).day
+        return Day(y, m, minOf(day, last))
+    }
+
     override fun compareTo(other: Day) = epochDay.compareTo(other.epochDay)
 
     override fun toString() =
@@ -57,4 +66,5 @@ data class Day(val year: Int, val month: Int, val day: Int) : Comparable<Day> {
 
 private object Math {
     fun floorMod(a: Long, b: Long): Long = ((a % b) + b) % b
+    fun floorDiv(a: Long, b: Long): Long = (a - floorMod(a, b)) / b
 }
