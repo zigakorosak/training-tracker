@@ -24,7 +24,10 @@ class Workspace(
             put(m.name.lowercase(), m.name)
             for (a in m.aliases) put(a.lowercase(), m.name)
         }
+        val fromPrograms = toMap()
         for (s in sessions) for (e in s.entries) {
+            // `!all` drops the aliases logs added; the programs' own stay
+            if ((e as? Entry.Setting)?.setting?.key == "all") { clear(); putAll(fromPrograms); continue }
             val (name, variants) = (e as? Entry.Setting)?.setting?.alias() ?: continue
             if (variants.isEmpty()) { // `!alias Name` clears its aliases
                 val canon = get(name.lowercase()) ?: name

@@ -124,6 +124,8 @@ class LoggedSettings(ws: Workspace, date: Day) {
         }
         when (st.key) {
             "" -> { tm = null; rest = null; progression = null; unit = null }
+            // `!all`: back to a clean slate: every logged max, tm, jump and fallback (aliases and tags in Workspace/Analysis)
+            "all" -> { tm = null; rest = null; progression = null; unit = null; maxes.clear(); liftTm.clear(); jumps.clear() }
             "max" -> {
                 val (name, rest) = nameAndRest()
                 val k = ws.key(name)

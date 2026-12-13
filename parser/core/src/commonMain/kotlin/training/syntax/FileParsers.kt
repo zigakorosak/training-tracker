@@ -20,6 +20,7 @@ private fun parseBodyLine(t: String, n: Int, r: Reporter, allowSettings: Boolean
                 if (i >= 0 && setting.args.substring(i).split(Regex("""\s+""")).any { !it.startsWith("#") || it.length < 2 })
                     r.error(n, "!tags: everything after the name must be #tags")
             }
+            if (setting.key == "all" && setting.args.isNotEmpty()) r.warn(n, "!all takes nothing after it; it resets every setting")
             Entry.Setting(setting)
         }
     }

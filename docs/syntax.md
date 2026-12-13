@@ -505,10 +505,11 @@ A. Back Squat @ 3x8 [@110 8,8,8]
 ```
 
 - A block with a date and no session name holds changes outside training, such as initial setup.
-- Keys: `!max Name @load [tmN%]`, `!tm Name N%`, `!alias Name = a, b`, `!jump Name jN`, `!tags Name #a #b`, and the fallback settings `!unit`, `!rest`, `!tm N%`, `!progression`.
+- Keys: `!all`, `!max Name @load [tmN%]`, `!tm Name N%`, `!alias Name = a, b`, `!jump Name jN`, `!tags Name #a #b`, and the fallback settings `!unit`, `!rest`, `!tm N%`, `!progression`.
 - A change applies from its session on. The app writes `!` lines when you confirm a prompt (raise max, lower training max, new jump); you can also write them by hand.
 - A value present sets; no value resets: `!tm Snatch` resets the training max for Snatch, `!max Snatch` removes that max, `!alias Back Squat` clears its aliases, `!tags Pullup` clears its muscle tags.
 - A bare `!` resets every setting that has a hard-coded value; maxes, aliases, jumps and muscle tags are only reset by name.
+- `!all` resets everything logged: every max, training max, jump, alias, muscle tag and fallback setting, as if no `!` line came before it. Aliases and maxes written in a program stay, since the program sets them. Use it to start over, then set the new values below it.
 - Aliases match names (so `Squat` counts as Back Squat history) and act as max shortcuts (`@70%sq`). They are usually written in the program's `maxes` (`- Back Squat @140 sq squat`); `!alias` in a log is for aliases with spaces or for a lift with no max. Either way they apply to every program and all history.
 - The `@` in `!max` and the `j` in `!jump` may be left out (`!max Back Squat 140`), as older logs do.
 - Hard-coded fallbacks: kg, rest 120s, training max 90%, double progression, rotation in file order.

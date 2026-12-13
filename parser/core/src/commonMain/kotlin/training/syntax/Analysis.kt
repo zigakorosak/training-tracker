@@ -35,6 +35,7 @@ fun weeklyVolume(ws: Workspace): List<WeekVolume> {
     val sticky = mutableMapOf<String, List<String>>()
     val weeks = mutableMapOf<Long, Pair<MutableMap<String, Int>, MutableMap<String, Int>>>()
     for (s in ws.sessions) for (entry in s.entries) {
+        if ((entry as? Entry.Setting)?.setting?.key == "all") sticky.clear()
         (entry as? Entry.Setting)?.setting?.tags()?.let { (name, tags) ->
             val k = ws.key(name)
             when {
