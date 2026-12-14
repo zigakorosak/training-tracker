@@ -199,7 +199,7 @@ Sets are always written `Nx` followed by one value or exactly N comma-separated 
 | `3x5,5,3` | reps per set |
 | `5x1+2` | complex, e.g. Snatch + OHS (1 + 2 = 3 reps per set) |
 | `3x30s`, `1x20min`, `6x500m` | time or distance; unit required; `min` = minutes, `m` = metres |
-| `x8` | inherited set count (within a group), 8 reps |
+| `x8` | inherited set count (within a group), 8 reps; also `xmyo12`, `xrpe8` |
 | `?x5` | open number of sets or rounds of 5 (as many rounds as possible) |
 | `3x?` | 3 sets of as many reps as possible |
 | `3x5,5,?` | 5, 5, then as many reps as possible |

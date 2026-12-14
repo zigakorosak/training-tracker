@@ -12,7 +12,7 @@ class Reporter(val file: String) {
 
 internal val NUM = """\d+(?:\.\d+)?"""
 private val setStart = Regex("""^(\d+|\?)x.""")
-private val inheritedSetStart = Regex("""^x(\d|\?$)""")
+private val inheritedSetStart = Regex("""^x(\d|\?$|myo\d|rpe\d)""")
 private val modifierStart = Regex("""^(r|t|tm|j|e|cap)\d""")
 private val longForms = setOf("rest", "tempo", "jump", "every")
 /** `x/x/x/d`: one letter per micro, `d` = deload. */

@@ -27,6 +27,11 @@ class LineParserTest {
         assertEquals("comment", ex.comment)
     }
 
+    @Test fun inheritedCountWithMyoOrRpe() {
+        assertEquals(SetSpec(null, false, true, listOf(Target.Myo(12, null))), ok("D. Pushup @ xmyo12 #chest").sets)
+        assertEquals(SetSpec(null, false, true, listOf(Target.RpeTarget(8.0))), ok("D. Pushup @ xrpe8").sets)
+    }
+
     @Test fun myoNeedsTarget() {
         assertEquals(Target.Myo(10, Duration(20.0)), ok("Leg curl @ 2xmyo10(r20s)").sets!!.targets[0])
         assertTrue(line("Leg curl @ 1xmyo").second.isNotEmpty())
