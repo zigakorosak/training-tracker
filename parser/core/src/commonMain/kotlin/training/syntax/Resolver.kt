@@ -316,6 +316,11 @@ class Resolver(val ws: Workspace, val program: Program) {
                 ResolvedLoad.Value(listOf(bw * (l.percent ?: 100.0) / 100 + l.offset), "bodyweight ${fmtNum(bw)}")
             } ?: ResolvedLoad.Choose("no bodyweight logged yet")
             is Load.Percent -> percentLoad(if (lineDeload) l.copy(percent = l.percent + deloadProfile.pctPoints) else l, ex, c, notes)
+            is Load.Percents -> {
+                val each = l.values.map { p -> percentLoad(if (lineDeload) p.copy(percent = p.percent + deloadProfile.pctPoints) else p, ex, c, notes) }
+                each.firstOrNull { it is ResolvedLoad.Choose }
+                    ?: ResolvedLoad.Value(each.map { (it as ResolvedLoad.Value).kg.first() }, l.values.joinToString(", ") { fmtNum(it.percent) + "%" } + " of " + (each.first() as ResolvedLoad.Value).how.substringAfter(" of "))
+            }
             is Load.Wave -> ResolvedLoad.Choose("bad wave")
             Load.Working -> {
                 val stages = sets?.targets?.firstOrNull() as? Target.Stages
@@ -366,7 +371,7 @@ class Resolver(val ws: Workspace, val program: Program) {
                 stepPos = null
                 (ex.sets?.targets?.firstOrNull() as? Target.Stages)?.let { st -> stage = st.high; sets = sets?.copy(targets = listOf(Target.Reps(st.high))) }
             }
-            if (load is ResolvedLoad.Value && d.loadPercent != 0.0 && ex.load !is Load.Percent && ex.load !is Load.Bodyweight) {
+            if (load is ResolvedLoad.Value && d.loadPercent != 0.0 && ex.load !is Load.Percent && ex.load !is Load.Percents && ex.load !is Load.Bodyweight) {
                 val v = load as ResolvedLoad.Value
                 load = ResolvedLoad.Value(v.kg.map { roundLoad(it * (1 + d.loadPercent / 100)) }, "${v.how}, deload ${fmtNum(d.loadPercent)}%")
             }
@@ -461,6 +466,7 @@ class Resolver(val ws: Workspace, val program: Program) {
         val v = body.removeSuffix("%").toDoubleOrNull() ?: return prev
         return when (prev) {
             is Load.Percent -> prev.copy(percent = prev.percent + sign * v)
+            is Load.Percents -> Load.Percents(prev.values.map { it.copy(percent = it.percent + sign * v) })
             is Load.Fixed -> Load.Fixed(prev.values.map { if (pct) roundLoad(it * (1 + sign * v / 100)) else it + sign * v })
             else -> prev
         }

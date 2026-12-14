@@ -178,6 +178,7 @@ Load is a single `@` token; bare numbers use the preamble unit.
 | `@100` | fixed load |
 | `@0` | nothing on the bar |
 | `@100,105,110` | one load per set |
+| `@70%,75%,80%` | one percentage per set; each may name its max: `@65%sn,70%sn`. All kg or all %, not mixed |
 | `@70%` | 70% of this exercise's training max |
 | `@110%sn` | 110% of the training max with alias `sn` (alias is one token) |
 | `@bw` | bodyweight exercise, no added load |

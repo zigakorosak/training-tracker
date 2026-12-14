@@ -159,6 +159,11 @@ fun parseLoad(v: String, line: Int, r: Reporter): Load? {
         return Load.Percent(it.groupValues[1].toDouble(), it.groupValues[2].takeIf { a -> a.isNotEmpty() })
     }
     val parts = s.split(',')
+    if (parts.size > 1 && parts.any { '%' in it }) {
+        val ps = parts.map { p -> Regex("""^($NUM)%([a-z][\w-]*)?$""").matchEntire(p) }
+        if (ps.any { it == null }) { r.error(line, "bad load: @$v (one load per set: all kg or all %)"); return null }
+        return Load.Percents(ps.map { Load.Percent(it!!.groupValues[1].toDouble(), it.groupValues[2].takeIf { a -> a.isNotEmpty() }) })
+    }
     val nums = parts.map { it.toDoubleOrNull() }
     if (nums.any { it == null }) { r.error(line, "bad load: @$v"); return null }
     return Load.Fixed(nums.map { it!! })

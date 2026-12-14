@@ -20,9 +20,14 @@ fun maxesFor(ws: Workspace, program: Program, date: Day): List<MaxInfo> {
         out[k] = MaxInfo(m.name, m.load, m.tm ?: logged.maxes[k]?.second ?: logged.liftTm[k], true)
     }
     val needed = program.mesos.flatMap { it.sessions }.flatMap { it.exercises }.flatMap { listOf(it) + it.alternatives }
-        .mapNotNull { ex -> (ex.load as? Load.Percent)?.let { ws.canonical(it.alias ?: ex.name) } ?: ex.load.let { l ->
-            (l as? Load.Wave)?.let { ws.canonical(ex.name) }?.takeIf { _ -> l.steps.any { it.contains('%') } }
-        } }
+        .flatMap { ex ->
+            when (val l = ex.load) {
+                is Load.Percent -> listOf(ws.canonical(l.alias ?: ex.name))
+                is Load.Percents -> l.values.map { ws.canonical(it.alias ?: ex.name) }.distinct()
+                is Load.Wave -> if (l.steps.any { it.contains('%') }) listOf(ws.canonical(ex.name)) else emptyList()
+                else -> emptyList()
+            }
+        }
     for (name in needed) {
         val k = ws.key(name)
         if (k in out) continue
@@ -51,7 +56,7 @@ fun endsWave(r: Resolver, n: NextSession): Boolean {
     val len = r.microsOf(meso) ?: return false
     val last = r.rotation(meso).lastOrNull() ?: return false
     val percent = meso.sessions.flatMap { it.exercises }.any { ex ->
-        ex.load is Load.Percent || (ex.load as? Load.Wave)?.steps?.any { '%' in it } == true
+        ex.load is Load.Percent || ex.load is Load.Percents || (ex.load as? Load.Wave)?.steps?.any { '%' in it } == true
     }
     return percent && n.position.micro == len && n.position.session.equals(last, ignoreCase = true)
 }

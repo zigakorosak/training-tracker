@@ -327,6 +327,22 @@ class ResolverTest {
         assertEquals(70.0, Resolver(ws, ws.programs.single()).next(Day.parse("2026-02-01")!!).line("Snatch").load.kg())
     }
 
+    @Test fun percentPerSet() {
+        val p = "---\nrotation: [A]\ntm: 100%\nmaxes:\n  - Snatch @80 sn\n  - Jerk @100\n---\n### A\n" +
+            "A. Power snatch + snatch @65%sn,70%sn,70%sn 3x1+2\n\nB. Jerk @70%,75% 2x3"
+        val ws = Workspace.load(mapOf("programs/p.md" to p))
+        assertEquals(emptyList(), ws.diagnostics)
+        val n = Resolver(ws, ws.programs.single()).next(Day.parse("2026-02-01")!!)
+        assertEquals(listOf(52.5, 55.0, 55.0), (n.line("Power snatch + snatch").load as ResolvedLoad.Value).kg)
+        assertEquals(listOf(70.0, 75.0), (n.line("Jerk").load as ResolvedLoad.Value).kg)
+        // the log block to fill in has one load per set
+        assertTrue("[@70,75]" in renderSession(n, n.lines.map { templateResult(it) }))
+        // the maxes screen asks for the alias's max, not the line's name
+        assertEquals(setOf("Snatch", "Jerk"), maxesFor(ws, ws.programs.single(), Day.parse("2026-02-01")!!).map { it.name }.toSet())
+        val bad = parseProgram("---\n---\n### A\nA. Jerk @70%,100 2x3", "p.md").diagnostics.map { it.message }
+        assertTrue(bad.any { "all kg or all %" in it }, bad.toString())
+    }
+
     @Test fun aliasClears() {
         val ws = Workspace.load(mapOf("logs/l.md" to "# 2026-01-01\n!alias Back squat = sq\n# 2026-01-02\n!alias Back squat"))
         assertEquals("sq", ws.canonical("sq"))

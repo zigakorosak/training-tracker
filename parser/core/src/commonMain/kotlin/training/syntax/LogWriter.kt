@@ -111,7 +111,8 @@ fun templateResult(p: PrescribedLine): Result? {
     val loads: List<Load> = when (val l = p.load) {
         is ResolvedLoad.Value -> when (val src = p.source.load) {
             is Load.Bodyweight -> listOf(src)
-            else -> listOf(Load.Fixed(listOf(l.kg.first())))
+            // one load per set (`@100,105`, `@70%,75%`): one logged load per set
+            else -> l.kg.map { Load.Fixed(listOf(it)) }
         }
         else -> emptyList()
     }

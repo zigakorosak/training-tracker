@@ -22,6 +22,9 @@ sealed interface Load {
     /** `@70%`, `@110%sn`. */
     data class Percent(val percent: Double, val alias: String?) : Load
 
+    /** `@70%,75%,80%`, `@65%sn,70%sn`: one percentage per set. */
+    data class Percents(val values: List<Percent>) : Load
+
     /** `@bw`, `@bw+20`, `@bw-20`, `@bw65%`, `@bw65%+20`. [percent] is null for full bodyweight. */
     data class Bodyweight(val percent: Double?, val offset: Double) : Load
 

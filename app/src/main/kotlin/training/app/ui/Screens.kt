@@ -222,6 +222,7 @@ internal fun loadText(l: Load): String = when (l) {
     is Load.Fixed -> l.values.distinct().joinToString(" / ") { fmtNum(it) } + " kg"
     is Load.Bodyweight -> "BW" + (if (l.offset > 0) " + ${fmtNum(l.offset)} kg" else if (l.offset < 0) " − ${fmtNum(-l.offset)} kg" else "")
     is Load.Percent -> "${fmtNum(l.percent)}%"
+    is Load.Percents -> l.values.map { it.percent }.distinct().joinToString(" / ") { fmtNum(it) } + "%"
     is Load.Rpe -> "RPE ${fmtNum(l.rpe)}"
     else -> ""
 }

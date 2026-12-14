@@ -87,7 +87,7 @@ Working:
 - the syntax;
 - the parser and command line tool;
 - next-session progression with deloads;
-- the Android app (v0.10): sessions, rest timer with a floating countdown, history, volume by day, week or month, combined logs, maxes, body log with charts of bodyweight, waist and any other measurement, four home-screen widgets, backups;
+- the Android app (v0.11): sessions, rest timer with a floating countdown, history, volume by day, week or month, combined logs, maxes, body log with charts of bodyweight, waist and any other measurement, four home-screen widgets, backups;
 - the Obsidian plugin (v0.6).
 
 Ideas, not being worked on:
