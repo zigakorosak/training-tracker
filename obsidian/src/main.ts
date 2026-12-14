@@ -2,7 +2,9 @@ import {
   App, ItemView, Modal, Notice, Platform, Plugin, PluginSettingTab, Setting, TAbstractFile, TFile, WorkspaceLeaf,
   debounce, moment, normalizePath, setIcon,
 } from 'obsidian'
-import { TrainingData, HistoryItem, FormLineView, logFormOf, fillLogText, addBodyweightText } from 'training-core'
+import {
+  TrainingData, HistoryItem, FormLineView, BodySeriesView, logFormOf, fillLogText, addBodyText, bodyLabelOf, bodyUnitOf, isBodyName,
+} from 'training-core'
 
 // The Training plugin: reads the data folder (logs/, programs/, body/) with the shared parser and shows
 // the next session, history and volume, and writes a log block to fill in. Numbers only: nothing
@@ -21,15 +23,17 @@ interface Settings {
   drafts: Record<string, Draft>
   /** Volume tab: a column per period (day, week, month) over the last length units (0: all), and the number shown. */
   volume: VolumeSettings
+  /** Body tab: the measurement shown (a body log column) and how many months back, 0 for all. */
+  body: { metric: string, months: number }
 }
 
 interface VolumeSettings { period: string, length: number, unit: string, number: string }
 
 interface Draft { name: string, load: string, values: string[] }
 
-const DEFAULTS: Settings = { folder: '', program: '', form: true, drafts: {}, volume: { period: 'week', length: 8, unit: 'week', number: 'latest' } }
+const DEFAULTS: Settings = { folder: '', program: '', form: true, drafts: {}, volume: { period: 'week', length: 8, unit: 'week', number: 'latest' }, body: { metric: 'bw', months: 3 } }
 
-type Tab = 'next' | 'log' | 'history' | 'volume' | 'problems'
+type Tab = 'next' | 'log' | 'history' | 'volume' | 'body' | 'problems'
 
 export default class TrainingPlugin extends Plugin {
   settings: Settings = { ...DEFAULTS }
@@ -38,6 +42,7 @@ export default class TrainingPlugin extends Plugin {
   async onload() {
     this.settings = { ...DEFAULTS, ...(await this.loadData()) }
     this.settings.volume = { ...DEFAULTS.volume, ...this.settings.volume }
+    this.settings.body = { ...DEFAULTS.body, ...this.settings.body }
     this.registerView(VIEW, (leaf) => new TrainingView(leaf, this))
     this.addRibbonIcon('dumbbell', 'Training', () => this.openView())
     this.addCommand({ id: 'open', name: 'Open training view', callback: () => this.openView() })
@@ -47,7 +52,7 @@ export default class TrainingPlugin extends Plugin {
       checkCallback: (checking) => { if (!this.settings.form) return false; if (!checking) this.openView('log'); return true },
     })
     this.addCommand({ id: 'combined', name: 'Create combined log', callback: () => this.combinedLog() })
-    this.addCommand({ id: 'bodyweight', name: "Log today's bodyweight", callback: () => this.logBodyweight() })
+    this.addCommand({ id: 'bodyweight', name: "Log today's body measurements", callback: () => this.logBody() })
     this.addCommand({ id: 'check', name: 'Check training files', callback: () => this.check() })
     this.addSettingTab(new TrainingSettingTab(this.app, this))
 
@@ -132,14 +137,15 @@ export default class TrainingPlugin extends Plugin {
   today(): string { return moment().format('YYYY-MM-DD') }
 
   /** Asks for today's bodyweight and adds it to body/bw-YYYY.md (its bw column), as the app does. */
-  async logBodyweight() {
+  /** Asks for today's bodyweight, waist, … and adds a line to body/bw-YYYY.md. */
+  async logBody() {
     const d = await this.data()
-    new BodyweightModal(this.app, d.latestBodyweight(this.today()) ?? null, async (bw) => {
+    new BodyModal(this.app, d.body(), async (names, values) => {
       const date = this.today()
       const path = this.vaultPath(`body/bw-${date.slice(0, 4)}.md`)
       const file = this.app.vault.getAbstractFileByPath(path)
       const old = file instanceof TFile ? await this.app.vault.read(file) : null
-      const text = addBodyweightText(old, date, bw)
+      const text = addBodyText(old, date, names, Float64Array.from(values))
       if (text == null) return
       if (file instanceof TFile) await this.app.vault.modify(file, text)
       else {
@@ -147,7 +153,7 @@ export default class TrainingPlugin extends Plugin {
         if (dir && !this.app.vault.getAbstractFileByPath(dir)) await this.app.vault.createFolder(dir)
         await this.app.vault.create(path, text)
       }
-      new Notice(`Bodyweight ${bw} kg saved`)
+      new Notice('Saved ' + names.map((n, i) => `${bodyLabelOf(n).toLowerCase()} ${withUnit(values[i], bodyUnitOf(n))}`).join(', '))
     }).open()
   }
 
@@ -247,7 +253,7 @@ class TrainingView extends ItemView {
 
     const tabs = root.createDiv('training-tabs')
     if (this.tab === 'log' && !this.plugin.settings.form) this.tab = 'next'
-    const names: [Tab, string][] = [['next', 'Next'], ...(this.plugin.settings.form ? [['log', 'Log'] as [Tab, string]] : []), ['history', 'History'], ['volume', 'Volume'], ['problems', `Problems${d.problems.length ? ` (${d.problems.length})` : ''}`]]
+    const names: [Tab, string][] = [['next', 'Next'], ...(this.plugin.settings.form ? [['log', 'Log'] as [Tab, string]] : []), ['history', 'History'], ['volume', 'Volume'], ['body', 'Body'], ['problems', `Problems${d.problems.length ? ` (${d.problems.length})` : ''}`]]
     for (const [id, label] of names) {
       const b = tabs.createEl('button', { text: label, cls: id === this.tab ? 'is-active' : '' })
       b.onclick = () => { this.tab = id; this.render() }
@@ -257,6 +263,7 @@ class TrainingView extends ItemView {
     else if (this.tab === 'log') await this.renderLog(body)
     else if (this.tab === 'history') this.renderHistory(body, d)
     else if (this.tab === 'volume') this.renderVolume(body, d)
+    else if (this.tab === 'body') this.renderBody(body, d)
     else this.renderProblems(body, d)
   }
 
@@ -303,8 +310,8 @@ class TrainingView extends ItemView {
     const b = el.createEl('button', { text: "Create today's log", cls: 'mod-cta training-wide' })
     b.onclick = () => this.plugin.createLog()
     el.createDiv({ text: `Writes ${this.plugin.vaultPath(`logs/${n.date}.md`)} with every line ready; fill in the [ ] as you go.`, cls: 'training-muted training-small' })
-    const bw = el.createEl('button', { text: 'Log bodyweight', cls: 'training-wide' })
-    bw.onclick = () => this.plugin.logBodyweight()
+    const bw = el.createEl('button', { text: 'Log body measurements', cls: 'training-wide' })
+    bw.onclick = () => this.plugin.logBody()
   }
 
   /** The fill-in form: one box per exercise (a superset shares one), a weight field and a field per set. */
@@ -604,6 +611,98 @@ class TrainingView extends ItemView {
     if (v.untagged.length) el.createDiv({ text: `No muscle tag: ${v.untagged.join(', ')}`, cls: 'training-muted training-small' })
   }
 
+  /** Body measurements: one chart at a time (bodyweight, waist, …), the range, a few numbers and every entry. */
+  private renderBody(el: HTMLElement, d: TrainingData) {
+    const bs = this.plugin.settings.body
+    const all = d.body()
+    const log = el.createEl('button', { text: 'Log body measurements', cls: 'mod-cta training-wide' })
+    log.onclick = () => this.plugin.logBody()
+    if (all.length === 0) {
+      el.createEl('p', { text: 'Nothing in the body log yet. Bodyweight, waist, arm and any other measurement you log show here as charts.', cls: 'training-muted' })
+      return
+    }
+    const s = all.find((x) => x.name === bs.metric) ?? all[0]
+    const save = async () => { await this.plugin.saveSettings(); this.render() }
+    const controls = el.createDiv('training-controls')
+    const select = (label: string, options: [string, string][], value: string, set: (v: string) => void) => {
+      const sel = controls.createEl('label', { text: label }).createEl('select', { cls: 'dropdown' })
+      for (const [val, text] of options) sel.createEl('option', { text, value: val }).selected = val === value
+      sel.onchange = () => set(sel.value)
+    }
+    if (all.length > 1) select('Show', all.map((x) => [x.name, x.label] as [string, string]), s.name, (v) => { bs.metric = v; save() })
+    select('Last', [['1', 'month'], ['3', '3 months'], ['6', '6 months'], ['12', 'year'], ['0', 'all']], String(bs.months), (v) => { bs.months = parseInt(v); save() })
+
+    const from = bs.months > 0 ? moment(this.plugin.today()).subtract(bs.months, 'months').format('YYYY-MM-DD') : ''
+    const pts: [string, number][] = []
+    s.dates.forEach((date, i) => { if (date >= from) pts.push([date, s.values[i]]) })
+    const lastDate = s.dates[s.dates.length - 1], lastValue = s.values[s.values.length - 1]
+    const facts = [`latest ${withUnit(lastValue, s.unit)} (${lastDate})`]
+    if (pts.length >= 2) facts.push(`change ${signed(pts[pts.length - 1][1] - pts[0][1])} since ${pts[0][0]}`)
+    if (pts.length > 0) {
+      const vals = pts.map((p) => p[1])
+      facts.push(`low-high ${round2(Math.min(...vals))}-${round2(Math.max(...vals))}`, `${pts.length} entries`)
+    }
+    el.createDiv({ text: facts.join(' · '), cls: 'training-muted' })
+    if (pts.length === 0) {
+      el.createEl('p', { text: `Nothing logged in this range. The last ${s.label.toLowerCase()} is from ${lastDate}.`, cls: 'training-muted' })
+      return
+    }
+    this.bodyChart(el, s, pts)
+    for (let i = pts.length - 1; i >= 0; i--) {
+      const top = el.createDiv('training-row').createDiv('training-line-top')
+      top.createSpan({ text: pts[i][0], cls: 'training-grow' })
+      if (i > 0) top.createSpan({ text: signed(pts[i][1] - pts[i - 1][1]), cls: 'training-muted' })
+      top.createSpan({ text: withUnit(pts[i][1], s.unit), cls: 'training-name' })
+    }
+  }
+
+  /**
+   * One measurement over time: one series, so no legend. Dates are spaced by time, so a gap in logging
+   * shows as a gap. Markers while there are few enough to tell apart; hover or tap to read a point.
+   */
+  private bodyChart(el: HTMLElement, s: BodySeriesView, pts: [string, number][]) {
+    const box = el.createDiv('training-chart')
+    box.createDiv({ text: s.label + (s.unit ? ` (${s.unit})` : ''), cls: 'training-small' })
+    const caption = box.createDiv({ cls: 'training-muted training-small' })
+    const vals = pts.map((p) => p[1])
+    const lo = Math.min(...vals), hi = Math.max(...vals)
+    const flat = hi - lo < 1e-6
+    const day = (date: string) => Date.parse(date) / 86400000
+    const d0 = day(pts[0][0]), span = Math.max(1, day(pts[pts.length - 1][0]) - d0)
+    const W = 300, H = 120, P = 8
+    const x = (i: number) => (pts.length === 1 ? W / 2 : P + ((W - 2 * P) * (day(pts[i][0]) - d0)) / span)
+    const y = (v: number) => (flat ? H / 2 : P + (H - 2 * P) * (1 - (v - lo) / (hi - lo)))
+    const svg = box.createSvg('svg', { attr: { viewBox: `0 0 ${W} ${H}`, class: 'training-svg' } })
+    for (const g of flat ? [H / 2] : [P, H - P]) svg.createSvg('line', { attr: { x1: 0, x2: W, y1: g, y2: g, class: 'training-guide' } })
+    svg.createSvg('polyline', { attr: { points: pts.map((p, i) => `${x(i)},${y(p[1])}`).join(' '), class: 'training-series' } })
+    if (pts.length <= 40) pts.forEach((p, i) => svg.createSvg('circle', { attr: { cx: x(i), cy: y(p[1]), r: 3.5, class: 'training-point' } }))
+    const ring = svg.createSvg('circle', { attr: { r: 6, class: 'training-ring' } })
+    const dot = svg.createSvg('circle', { attr: { r: 3.5, class: 'training-point' } })
+    const show = (i: number) => {
+      caption.setText(`${pts[i][0]}: ${withUnit(pts[i][1], s.unit)}`)
+      for (const c of [ring, dot]) { c.setAttr('cx', x(i)); c.setAttr('cy', y(pts[i][1])) }
+    }
+    // the nearest point to the pointer, in chart units
+    const pick = (e: PointerEvent) => {
+      const m = svg.getScreenCTM()
+      if (!m) return
+      const pt = svg.createSVGPoint()
+      pt.x = e.clientX; pt.y = e.clientY
+      const at = pt.matrixTransform(m.inverse()).x
+      let best = 0
+      pts.forEach((_, i) => { if (Math.abs(x(i) - at) < Math.abs(x(best) - at)) best = i })
+      show(best)
+    }
+    svg.addEventListener('pointermove', pick)
+    svg.addEventListener('pointerdown', pick)
+    svg.addEventListener('pointerleave', () => show(pts.length - 1))
+    show(pts.length - 1)
+    const axis = box.createDiv('training-axis training-muted training-small')
+    axis.createSpan({ text: pts[0][0] })
+    axis.createSpan({ text: flat ? withUnit(hi, s.unit) : `${round2(lo)}-${round2(hi)}${s.unit ? ' ' + s.unit : ''}` })
+    axis.createSpan({ text: pts.length > 1 ? pts[pts.length - 1][0] : '' })
+  }
+
   private renderProblems(el: HTMLElement, d: TrainingData) {
     el.createDiv({ text: d.summary, cls: 'training-muted' })
     if (d.problems.length === 0) { el.createEl('p', { text: 'No errors or warnings.' }); return }
@@ -659,28 +758,89 @@ class CombinedLogModal extends Modal {
   onClose() { this.contentEl.empty() }
 }
 
-/** Today's bodyweight, prefilled with the last one logged. */
-class BodyweightModal extends Modal {
-  constructor(app: App, private latest: number | null, private onSave: (bw: number) => void) { super(app) }
+const round2 = (v: number) => Math.round(v * 100) / 100
+const withUnit = (v: number, unit: string) => `${round2(v)}${unit ? ' ' + unit : ''}`
+/** "+0.4", "-1.2", "0". */
+const signed = (v: number) => { const r = round2(v); return r > 0 ? `+${r}` : `${r}` }
+
+/** Columns offered when adding a measurement, in the spec's order. */
+const SUGGESTED = ['waist', 'hips', 'chest', 'neck', 'arm', 'thigh', 'calf', 'rhr', 'sleep']
+
+/**
+ * Today's body log: a field for bodyweight and for every measurement logged before, plus any new one.
+ * Fields start empty with the last value as a hint, so nothing is logged again unless typed.
+ */
+class BodyModal extends Modal {
+  private names: string[]
+  private inputs = new Map<string, HTMLInputElement>()
+
+  constructor(app: App, private series: BodySeriesView[], private onSave: (names: string[], values: number[]) => void) {
+    super(app)
+    this.names = ['bw', ...series.map((s) => s.name).filter((n) => n !== 'bw')]
+  }
 
   onOpen() {
+    this.titleEl.setText('Body log today')
+    this.contentEl.addClass('training-view')
+    this.draw()
+  }
+
+  private draw() {
+    const typed = new Map([...this.inputs].map(([n, i]) => [n, i.value]))
     const el = this.contentEl
-    el.addClass('training-view')
-    this.titleEl.setText('Bodyweight today')
-    const input = el.createEl('input', { type: 'number', value: this.latest != null ? String(this.latest) : '', cls: 'training-weight' })
-    input.step = '0.1'
-    el.createSpan({ text: ' kg' })
-    if (this.latest != null) el.createDiv({ text: `Last logged: ${this.latest} kg`, cls: 'training-muted training-small' })
-    const save = () => {
-      const bw = parseFloat(input.value.replace(',', '.'))
-      if (!(bw >= 20 && bw <= 400)) { new Notice('Enter a weight in kg'); return }
-      this.close()
-      this.onSave(bw)
+    el.empty()
+    this.inputs.clear()
+    const save = () => this.save()
+    for (const n of this.names) {
+      const s = this.series.find((x) => x.name === n)
+      const unit = bodyUnitOf(n)
+      const row = el.createDiv('training-body-field')
+      row.createEl('label', { text: bodyLabelOf(n) + (unit ? ` (${unit})` : '') })
+      const input = row.createEl('input', { type: 'number', cls: 'training-weight' })
+      input.step = 'any'
+      input.value = typed.get(n) ?? ''
+      if (s && s.values.length) {
+        const i = s.values.length - 1
+        input.placeholder = String(round2(s.values[i]))
+        row.createSpan({ text: `last ${withUnit(s.values[i], unit)}, ${s.dates[i]}`, cls: 'training-muted training-small' })
+      }
+      input.onkeydown = (e) => { if (e.key === 'Enter') save() }
+      this.inputs.set(n, input)
     }
-    input.onkeydown = (e) => { if (e.key === 'Enter') save() }
+    const add = el.createDiv('training-controls')
+    add.createSpan({ text: 'Add:', cls: 'training-muted' })
+    const addName = (name: string) => {
+      const n = name.trim().toLowerCase()
+      if (!isBodyName(n)) { new Notice('One word: letters, then letters or digits'); return }
+      if (!this.names.includes(n)) this.names.push(n)
+      this.draw()
+      this.inputs.get(n)?.focus()
+    }
+    for (const n of SUGGESTED.filter((x) => !this.names.includes(x))) {
+      const b = add.createEl('button', { text: bodyLabelOf(n) })
+      b.onclick = () => addName(n)
+    }
+    const other = add.createEl('input', { type: 'text', placeholder: 'other' })
+    other.style.width = '7em'
+    other.onkeydown = (e) => { if (e.key === 'Enter' && other.value.trim()) addName(other.value) }
     const b = el.createEl('button', { text: 'Save', cls: 'mod-cta training-wide' })
     b.onclick = save
-    window.setTimeout(() => { input.focus(); input.select() }, 0)
+    window.setTimeout(() => this.inputs.get('bw')?.focus(), 0)
+  }
+
+  private save() {
+    const names: string[] = [], values: number[] = []
+    for (const [n, input] of this.inputs) {
+      const t = input.value.trim().replace(',', '.')
+      if (!t) continue
+      const v = parseFloat(t)
+      const ok = n === 'bw' ? v >= 20 && v <= 400 : v > 0 && v < 100000
+      if (!ok) { new Notice(`Check ${bodyLabelOf(n).toLowerCase()}`); input.focus(); return }
+      names.push(n); values.push(v)
+    }
+    if (names.length === 0) { new Notice('Enter at least one value'); return }
+    this.close()
+    this.onSave(names, values)
   }
 
   onClose() { this.contentEl.empty() }

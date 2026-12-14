@@ -40,17 +40,7 @@ fun settingsBlock(date: Day, lines: List<String>): String = "# $date\n" + lines.
  * The body log [text] (null: no file yet) with a bodyweight for [date] added at the end, in the `bw`
  * column of the header in force there (columns before it get `-`). Without a header the columns are `bw waist`.
  */
-fun addBodyweight(text: String?, date: Day, bw: Double): String {
-    val columns = text?.replace("\r\n", "\n")?.split('\n')?.map { it.trim() }?.lastOrNull { it.startsWith("# ") }
-        ?.substring(2)?.trim()?.split(Regex("""\s+"""))?.map { it.lowercase() } ?: listOf("bw", "waist")
-    var col = columns.indexOf("bw")
-    // no bw column: a new header keeps the old columns and adds bw, so later lines still read the same
-    val header = if (col < 0) { col = columns.size; "# " + (columns + "bw").joinToString(" ") + "\n" } else ""
-    val mmdd = date.month.toString().padStart(2, '0') + date.day.toString().padStart(2, '0')
-    val line = (listOf(mmdd) + List(col) { "-" } + fmtNum(bw)).joinToString(" ")
-    val base = text?.trimEnd()?.let { if (it.isEmpty()) "" else it + "\n" } ?: ""
-    return base + header + line + "\n"
-}
+fun addBodyweight(text: String?, date: Day, bw: Double): String = addBodyEntry(text, date, mapOf("bw" to bw))
 
 /**
  * True when [n] is the last session of its meso and the meso loads by percentage: the end of a wave,

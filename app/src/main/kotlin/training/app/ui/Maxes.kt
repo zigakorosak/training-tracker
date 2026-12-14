@@ -149,23 +149,3 @@ private fun MaxDialog(m: MaxInfo, onDismiss: () -> Unit, onSave: (Double, Double
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
-
-/** Today's bodyweight, added to body/bw-YYYY.md. */
-@Composable
-internal fun BodyweightDialog(latest: Double?, onDismiss: () -> Unit, onSave: (Double) -> Unit) {
-    var text by remember { mutableStateOf(latest?.let { fmtNum(it) } ?: "") }
-    val value = text.replace(',', '.').toDoubleOrNull()?.takeIf { it in 20.0..400.0 }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Bodyweight today") },
-        text = {
-            OutlinedTextField(
-                value = text, onValueChange = { text = it }, label = { Text("kg") }, singleLine = true,
-                supportingText = latest?.let { { Text("Last logged: ${fmtNum(it)} kg") } },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            )
-        },
-        confirmButton = { Button(onClick = { onSave(value!!) }, enabled = value != null) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}

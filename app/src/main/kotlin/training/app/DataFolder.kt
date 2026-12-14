@@ -150,6 +150,14 @@ class Prefs(context: Context) {
         get() = sp.getString("vol_number", "latest")!!
         set(v) = sp.edit().putString("vol_number", v).apply()
 
+    /** Body page: the measurement shown (a body log column) and how many months back, 0 for all. */
+    var bodyMetric: String
+        get() = sp.getString("body_metric", "bw")!!
+        set(v) = sp.edit().putString("body_metric", v).apply()
+    var bodyMonths: Int
+        get() = sp.getInt("body_months", 3)
+        set(v) = sp.edit().putInt("body_months", v).apply()
+
     /** Widget [id]: background shown, and its opacity in percent. */
     fun widgetBackground(id: Int) = sp.getBoolean("widget_${id}_bg", true)
     fun widgetOpacity(id: Int) = sp.getInt("widget_${id}_alpha", 100)

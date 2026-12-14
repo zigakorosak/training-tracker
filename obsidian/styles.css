@@ -46,3 +46,6 @@
 .training-controls label { display: flex; align-items: center; gap: 6px; color: var(--text-muted); }
 .training-controls input[type=date] { width: auto; }
 .training-scroll { overflow-x: auto; }
+.training-ring { fill: none; stroke: var(--interactive-accent); stroke-width: 2; pointer-events: none; }
+.training-body-field { display: flex; align-items: center; gap: 8px; margin: 6px 0; flex-wrap: wrap; }
+.training-body-field label { width: 11em; }

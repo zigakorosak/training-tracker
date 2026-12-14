@@ -30,7 +30,7 @@ Android asks once to allow installs from your browser.
   - With more than one program in the folder, tap the program's name to pick another. The choice is kept, and the widgets follow it.
   - When a program has ended and its preamble names the next one (`next: file.md`), the card offers **Continue with** that program.
   - **Maxes** on the card opens the program's maxes.
-- **Bodyweight:** your latest weight; tap to log today's.
+- **Bodyweight:** your latest weight; tap to log today's weight and other measurements.
 - **History:** this week's working sets; tap for history and volume.
 - Pull down to read the folder again and check for an update.
 - The menu has **Maxes**, **Back up now** and **Settings**.
@@ -77,7 +77,7 @@ Android asks once to allow drawing over other apps.
 
 ### History
 
-Three tabs; swipe or tap.
+Four tabs; swipe or tap.
 
 - **Exercises:** every exercise you have logged, most recent first, with a search box.
   - Tap one for its sessions, best estimated 1RM, heaviest set and a chart of estimated 1RM per session (tap a point to read it).
@@ -89,6 +89,11 @@ Three tabs; swipe or tap.
   - the number at the end of each row: the latest period, the average per period, or the total.
 
   The choice is kept. Tap a row for each period's count.
+- **Body:** a chart of one measurement at a time: bodyweight, waist, arm, or any column in the body log.
+  - Pick the measurement and the range (1, 3 or 6 months, a year, or all); both are kept.
+  - The latest value, the change over the range, its low and high, and every entry with the change from the one before.
+  - Dates are spaced by time, so a gap in logging shows as a gap. Tap or drag on the chart to read a point.
+  - **Log today** opens the body log dialog.
 - **Combined:** writes every session between two dates into one file, `generated/log-FROM-to-TO.md`.
   - Pick the dates, or tap one of the suggested ranges: all logs, or each stretch of training on one program.
   - The file starts with the next session, maxes and last weights, and **Share** sends it to another app.
@@ -104,9 +109,11 @@ Numbers only: nothing labels a lift as stalled.
 - A max set in the program file wins over logged ones for that program, so it is shown but changed in the file.
 - At the end of a wave on a percentage program, the message after saving offers **Maxes**. Nothing changes unless you change it.
 
-### Bodyweight
+### Body log
 
-The **Bodyweight** tile (or the Bodyweight widget) adds today's weight to `body/bw-YYYY.md`, in the `bw` column, so `@bw` loads stay current.
+The **Bodyweight** tile (or the Bodyweight widget, or **Log today** on the Body tab) opens today's body log: a field for bodyweight and one for every measurement logged before, each with the last value as a hint. **Add a measurement** offers waist, hips, chest, neck, arm, thigh, calf, resting heart rate and sleep, or any other one-word name.
+
+Only the fields you fill in are saved, as one line in `body/bw-YYYY.md`. A new measurement starts a new header line that keeps the old columns, so earlier lines read the same. Bodyweight keeps `@bw` loads current.
 
 ### Widgets
 

@@ -568,23 +568,43 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The latest bodyweight in the body log, for the dialog. */
-    fun latestBodyweight(): Double? = workspace?.bodyweight(today())
+    /** Every body measurement logged so far (bodyweight first), for the dialog's fields and hints. */
+    fun bodyNow(): List<BodySeries> = workspace?.let { bodySeries(it) } ?: emptyList()
 
-    /** Adds today's bodyweight to body/bw-YYYY.md. */
-    fun logBodyweight(bw: Double) {
+    /**
+     * Adds a line for today with [values] (column name to number) to body/bw-YYYY.md. From History it
+     * stays there with the new numbers; anywhere else it goes home.
+     */
+    fun logBody(values: Map<String, Double>) {
         val folder = prefs.folder ?: return
+        if (values.isEmpty()) return
         val date = today()
+        val history = _screen.value as? Screen.History
         viewModelScope.launch {
             val ok = withContext(Dispatchers.IO) {
                 runCatching {
                     val f = DataFolder(File(folder))
-                    f.writeBody(date.year, addBodyweight(f.readBody(date.year), date, bw))
+                    f.writeBody(date.year, addBodyEntry(f.readBody(date.year), date, values))
                 }.isSuccess
             }
             if (ok) BaseWidget.refreshAll(getApplication())
-            home(message = if (ok) "Bodyweight ${fmtNum(bw)} kg saved" else "Could not save the bodyweight")
+            val text = if (!ok) "Could not save the body log" else "Saved " + values.entries.joinToString(", ") { (k, v) ->
+                val unit = bodyUnit(k)
+                bodyLabel(k).lowercase() + " " + fmtNum(v) + if (unit.isEmpty()) "" else " $unit"
+            }
+            if (history != null) { openHistory(history.tab, reload = true); notice = text } else home(message = text)
         }
+    }
+
+    /** Body page: the measurement shown and how many months back (0: all). Kept between visits. */
+    var bodyMetric by mutableStateOf(prefs.bodyMetric)
+        private set
+    var bodyMonths by mutableStateOf(prefs.bodyMonths)
+        private set
+
+    fun showBody(metric: String = bodyMetric, months: Int = bodyMonths) {
+        bodyMetric = metric; bodyMonths = months
+        prefs.bodyMetric = metric; prefs.bodyMonths = months
     }
 
     /** How the volume page counts: kept between visits. */

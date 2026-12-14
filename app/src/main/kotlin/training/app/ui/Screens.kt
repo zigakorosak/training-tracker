@@ -296,7 +296,7 @@ private fun HomeScreen(vm: SessionViewModel, s: Screen.Home) {
         } else snackbar.showSnackbar(m)
     }
     NoticeEffect(vm, snackbar)
-    if (vm.askBodyweight) BodyweightDialog(vm.latestBodyweight(), onDismiss = { vm.askBodyweight = false }) { vm.askBodyweight = false; vm.logBodyweight(it) }
+    if (vm.askBodyweight) BodyDialog(vm.bodyNow(), onDismiss = { vm.askBodyweight = false }) { vm.askBodyweight = false; vm.logBody(it) }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {

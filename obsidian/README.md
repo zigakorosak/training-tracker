@@ -30,7 +30,9 @@ Open it with the dumbbell icon in the ribbon or the command **Open training view
 
 **Problems:** parse errors and warnings. Tap one to open the file at that line.
 
-**Log bodyweight** (button under the next session, or the command **Log today's bodyweight**): adds today's weight to `body/bw-YYYY.md`, in its `bw` column, as the app does.
+**Body:** a chart of one measurement at a time (bodyweight, waist, arm, or any column in the body log) over the last month, 3 or 6 months, year, or all of it. Above it: the latest value, the change over the range, low and high; below it, every entry with the change from the one before. Dates are spaced by time. Hover or tap the chart to read a point.
+
+**Log body measurements** (button on the Body tab and under the next session, or the command **Log today's body measurements**): a field for bodyweight and every measurement logged before, with the last value as a hint, plus buttons to add waist, hips, arm and others, or any one-word name. Only filled-in fields are saved, as one line in `body/bw-YYYY.md`, as the app does.
 
 **Combined log** (button in History, or the command **Create combined log**):
 - Writes every session between two dates into `generated/log-FROM-to-TO.md` and opens it.

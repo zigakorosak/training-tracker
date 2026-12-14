@@ -55,6 +55,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -111,13 +113,16 @@ internal fun HistoryScreen(vm: SessionViewModel, s: Screen.History) {
     }
     BackHandler { vm.home() }
     // swipe left and right between the tabs
-    val pager = rememberPagerState(initialPage = s.tab) { 3 }
+    val pager = rememberPagerState(initialPage = s.tab) { 4 }
     val scope = rememberCoroutineScope()
     LaunchedEffect(pager.currentPage) { vm.historyTab(pager.currentPage) }
     // a widget can ask for another tab while History is open
     LaunchedEffect(s.tab) { if (pager.currentPage != s.tab) pager.scrollToPage(s.tab) }
+    val snackbar = remember { SnackbarHostState() }
+    NoticeEffect(vm, snackbar)
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text("History", fontWeight = FontWeight.SemiBold) },
@@ -132,7 +137,7 @@ internal fun HistoryScreen(vm: SessionViewModel, s: Screen.History) {
                 containerColor = MaterialTheme.colorScheme.background,
                 divider = { HorizontalDivider(thickness = hairline, color = lineColor()) },
             ) {
-                listOf("Exercises", "Volume", "Combined").forEachIndexed { i, label ->
+                listOf("Exercises", "Volume", "Body", "Combined").forEachIndexed { i, label ->
                     Tab(
                         pager.currentPage == i,
                         onClick = { scope.launch { pager.animateScrollToPage(i) } },
@@ -145,6 +150,7 @@ internal fun HistoryScreen(vm: SessionViewModel, s: Screen.History) {
                 when (page) {
                     0 -> ExerciseList(s.ws) { vm.openExercise(it) }
                     1 -> VolumePage(vm, s.ws)
+                    2 -> BodyPage(vm, s.ws)
                     else -> CombinedPage(vm, s.ws)
                 }
             }
@@ -246,7 +252,7 @@ private fun ExerciseScreen(ws: Workspace, name: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun Stat(label: String, value: String, sub: String?, modifier: Modifier = Modifier) {
+internal fun Stat(label: String, value: String, sub: String?, modifier: Modifier = Modifier) {
     Column(modifier) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -519,7 +525,7 @@ private fun VolumeSheet(v: VolumeRange, end: Day, today: Day, onEnd: (Day) -> Un
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Segmented(labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
+internal fun Segmented(labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
         labels.forEachIndexed { i, l ->
             SegmentedButton(selected = i == selected, onClick = { onPick(i) }, shape = SegmentedButtonDefaults.itemShape(i, labels.size), icon = {}) {
@@ -530,7 +536,7 @@ private fun Segmented(labels: List<String>, selected: Int, onPick: (Int) -> Unit
 }
 
 /** "21 Aug", with the year when it is not this year. */
-private fun Day.short(): String {
+internal fun Day.short(): String {
     val d = LocalDate.of(year, month, day)
     return "${d.dayOfMonth} ${d.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())}" +
         if (d.year != LocalDate.now().year) " ${d.year % 100}" else ""

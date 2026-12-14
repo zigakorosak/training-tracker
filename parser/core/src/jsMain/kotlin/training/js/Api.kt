@@ -58,6 +58,28 @@ class VolumeView(
 /** The body log [text] (null: no file yet) with today's [bw] added in its bw column (spec: Body log). */
 fun addBodyweightText(text: String?, date: String, bw: Double): String? = Day.parse(date)?.let { addBodyweight(text, it, bw) }
 
+/**
+ * The body log [text] with an entry for [date]: [names] and [values] side by side (spec: Body measurements log).
+ * Null when the date is bad, nothing is given or a name is not a word.
+ */
+fun addBodyText(text: String?, date: String, names: Array<String>, values: DoubleArray): String? {
+    val d = Day.parse(date) ?: return null
+    if (names.isEmpty() || names.size != values.size || !names.all { isBodyColumn(it) }) return null
+    return addBodyEntry(text, d, names.indices.associate { names[it] to values[it] })
+}
+
+/** "Bodyweight", "Waist", … for a body log column. */
+fun bodyLabelOf(name: String): String = bodyLabel(name)
+
+/** "kg", "cm", "bpm", "h", or "" for a custom column. */
+fun bodyUnitOf(name: String): String = bodyUnit(name)
+
+/** True for a usable body log column name: a letter, then letters or digits. */
+fun isBodyName(name: String): Boolean = isBodyColumn(name)
+
+/** One body measurement: [dates] (YYYY-MM-DD) and [values] side by side, oldest first. */
+class BodySeriesView(val name: String, val label: String, val unit: String, val dates: Array<String>, val values: DoubleArray)
+
 /** Everything in a data folder. [paths] are relative to it (`logs/2026-01-05.md`); [texts] are the file contents. */
 /** A stretch of training from one program; [program] is null when grouped by session name only. */
 class RunView(val label: String, val program: String?, val from: String, val to: String, val sessions: Int)
@@ -169,6 +191,11 @@ class TrainingData(paths: Array<String>, texts: Array<String>) {
 
     /** The latest bodyweight on or before [date] in the body log, or null. */
     fun latestBodyweight(date: String): Double? = Day.parse(date)?.let { ws.bodyweight(it) }
+
+    /** Every body measurement with a value, bodyweight first. */
+    fun body(): Array<BodySeriesView> = bodySeries(ws).map { b ->
+        BodySeriesView(b.name, b.label, b.unit, b.points.map { it.first.toString() }.toTypedArray(), b.points.map { it.second }.toDoubleArray())
+    }.toTypedArray()
 
     /** The last week with any logged sets (YYYY-MM-DD of its Monday), or null. */
     fun lastVolumeWeek(): String? = weeklyVolume(ws).lastOrNull()?.week?.toString()
