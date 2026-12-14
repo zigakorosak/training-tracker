@@ -444,6 +444,9 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         updateLine(line) { l -> l.copy(sets = l.sets.mapIndexed { i, e -> if (i == set) e.copy(done = nowDone) else e }) }
         lastDone = if (nowDone) Step(line, set) else null
         if (!nowDone) return
+        // the last set of the workout: nothing left to rest for
+        val after = _screen.value as? Screen.Session ?: return
+        if (after.lines.all { l -> l.sets.all { it.done } }) return
         val p = s.next.lines[line]
         val block = blocks(s.next).first { line in it }
         val partnerPending = block.any { j -> j > line && s.lines[j].sets.getOrNull(set)?.done == false }
