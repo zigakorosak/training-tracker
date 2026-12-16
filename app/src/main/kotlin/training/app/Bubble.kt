@@ -163,7 +163,8 @@ class Bubble(private val context: Context, private val onDismiss: () -> Unit) {
                         !dragging && e.actionMasked == MotionEvent.ACTION_UP -> {
                             context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
                         }
-                        target.active -> { hide(); onDismiss() }
+                        // dropped on the X: the next rest starts where it was picked up, not on the X
+                        target.active -> { hide(); params.x = startX; params.y = startY; lastX = startX; lastY = startY; onDismiss() }
                         else -> { hideTarget(); settle(vx, vy) }
                     }
                 }
