@@ -667,6 +667,8 @@ private fun BottomBar(vm: SessionViewModel, onFinish: () -> Unit) {
 private fun asksResult(p: PrescribedLine): Boolean {
     // max-rep sets have no number to pre-fill: always ask
     if (p.sets?.targets?.any { it is Target.Max } == true) return true
+    // noask: a line not meant to progress is ticked as planned
+    if (p.source.settings.noAsk) return false
     if (p.source.load == null) return false
     return when (p.sets?.targets?.firstOrNull()) {
         is Target.Reps, is Target.Stages, is Target.Myo, is Target.RpeTarget, is Target.Complex -> true
@@ -988,9 +990,11 @@ private fun FocusPage(vm: SessionViewModel, s: Screen.Session, tick: (Int, Int) 
             modifier = Modifier.fillMaxWidth().height(64.dp),
             shape = RoundedCornerShape(20.dp),
         ) {
-            Icon(Icons.Default.Check, null)
+            // a timed set with the timer on: Done starts the set's countdown
+            val timed = vm.timedSets && p.sets?.targets?.let { it.getOrNull(cur.set) ?: it.lastOrNull() } is Target.Timed
+            Icon(if (timed) Icons.Default.PlayArrow else Icons.Default.Check, null)
             Spacer(Modifier.width(10.dp))
-            Text("Done" + (after?.let { "  ·  $it" } ?: ""), style = MaterialTheme.typography.titleMedium)
+            Text((if (timed) "Start ${e.value}" else "Done") + (after?.let { "  ·  $it" } ?: ""), style = MaterialTheme.typography.titleMedium)
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
             vm.lastDone?.let { UndoButton(vm, it) }

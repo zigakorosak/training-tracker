@@ -60,9 +60,11 @@ Each card's menu adds or removes a set and opens a note. The top menu switches t
 - When every set of a weighted lift hits its target, the app asks whether to go up next time or hold.
 - When a lift should go up but has no jump yet, the app asks for the weight. The step from last time is written on the line as its jump (`j2.5`), so it is asked only once.
 - Timed, distance and unweighted lines (mobility, cardio) are ticked as written.
+- Lines marked `noask` (neck, grip, prehab) are ticked as written too.
 
 **Rest timer:**
-- Starts when you tick a set. In a superset it starts after the last exercise of each round, plus any rest written on an earlier line of it. On EMOM lines it counts the interval.
+- Starts when you tick a set; not after the last set of the workout. In a superset it starts after the last exercise of each round, plus any rest written on an earlier line of it. On EMOM lines it counts the interval.
+- Timed sets (`2x15s`): Start counts the set down, vibrates, then runs the rest. Turn this off in Settings.
 - Runs in the background with a quiet notification, then vibrates and alerts when rest is over.
 - The screen stays on during a session.
 
@@ -129,6 +131,7 @@ Each widget has its own settings: the background on or off, and its opacity. The
 
 - **Data folder:** change the folder the app reads.
 - **Backup:** **Back up now** (also in the home menu) zips the whole data folder into `training-YYYY-MM-DD.zip`, by default in the phone's Download folder. Pick another folder here. Syncthing's `.stversions` is left out.
+- **Timed sets:** count a set for time down before its rest (on by default).
 - **Floating rest timer:** on or off.
 - **App:** the version, and **Check for updates**.
 

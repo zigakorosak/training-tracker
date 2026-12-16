@@ -124,6 +124,8 @@ data class Settings(
      * no volume, no best sets, never moves a program on (spec: Not counted).
      */
     val noCount: Boolean = false,
+    /** `noask` (exercise line): the app ticks a set as planned without asking what was done. */
+    val noAsk: Boolean = false,
 )
 
 data class ExerciseLine(

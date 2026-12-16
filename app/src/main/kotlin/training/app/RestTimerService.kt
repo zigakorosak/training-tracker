@@ -46,6 +46,9 @@ class RestTimerService : Service() {
                 val seconds = intent?.getLongExtra(EXTRA_SECONDS, 0) ?: 0
                 val label = intent?.getStringExtra(EXTRA_LABEL) ?: "Rest"
                 if (seconds <= 0) { stop(); return START_NOT_STICKY }
+                val thenSeconds = intent?.getLongExtra(EXTRA_THEN_SECONDS, 0) ?: 0
+                then = if (thenSeconds > 0) thenSeconds to (intent?.getStringExtra(EXTRA_THEN_LABEL) ?: "Rest") else null
+                working = intent?.getBooleanExtra(EXTRA_WORK, false) ?: false
                 val endsAtWall = System.currentTimeMillis() + seconds * 1000
                 _state.value = Timer(SystemClock.elapsedRealtime() + seconds * 1000, seconds, label)
                 bubbleDismissed = false
@@ -61,19 +64,42 @@ class RestTimerService : Service() {
         return START_NOT_STICKY
     }
 
+    /** After a timed set: the rest that follows it. */
+    private var then: Pair<Long, String>? = null
+    /** The running countdown is a timed set, not a rest. */
+    private var working = false
+
     private fun done() {
+        val next = then
+        if (working) {
+            vibrate(longArrayOf(0, 250, 150, 250))
+            then = null; working = false
+            if (next != null) { start(this, next.first, next.second); return }
+            _state.value = null
+            hideBubble()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            getSystemService(NotificationManager::class.java)
+                .notify(ID_DONE, baseBuilder(CHANNEL_DONE).setContentTitle("Set over").setAutoCancel(true).build())
+            stopSelf()
+            return
+        }
         _state.value = null
         hideBubble()
-        val vibrator = if (Build.VERSION.SDK_INT >= 31) getSystemService(VibratorManager::class.java)?.defaultVibrator
-        else @Suppress("DEPRECATION") getSystemService(Vibrator::class.java)
-        vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 400, 200, 400, 200, 600), -1))
+        vibrate(longArrayOf(0, 400, 200, 400, 200, 600))
         val nm = getSystemService(NotificationManager::class.java)
         stopForeground(STOP_FOREGROUND_REMOVE)
         nm.notify(ID_DONE, baseBuilder(CHANNEL_DONE).setContentTitle("Rest over").setContentText("Next set").setAutoCancel(true).build())
         stopSelf()
     }
 
+    private fun vibrate(pattern: LongArray) {
+        val vibrator = if (Build.VERSION.SDK_INT >= 31) getSystemService(VibratorManager::class.java)?.defaultVibrator
+        else @Suppress("DEPRECATION") getSystemService(Vibrator::class.java)
+        vibrator?.vibrate(VibrationEffect.createWaveform(pattern, -1))
+    }
+
     private fun stop() {
+        then = null; working = false
         handler.removeCallbacks(finish)
         _state.value = null
         hideBubble()
@@ -146,6 +172,9 @@ class RestTimerService : Service() {
         private const val ID_DONE = 2
         private const val EXTRA_SECONDS = "seconds"
         private const val EXTRA_LABEL = "label"
+        private const val EXTRA_THEN_SECONDS = "thenSeconds"
+        private const val EXTRA_THEN_LABEL = "thenLabel"
+        private const val EXTRA_WORK = "work"
         private const val ACTION_STOP = "stop"
 
         /** True while the app's screen is showing (MainActivity started); the floating timer hides then. */
@@ -158,6 +187,14 @@ class RestTimerService : Service() {
             context.startForegroundService(
                 Intent(context, RestTimerService::class.java).putExtra(EXTRA_SECONDS, seconds).putExtra(EXTRA_LABEL, label),
             )
+        }
+
+        /** A timed set of [seconds], then [rest] (seconds, label) if any. */
+        fun start(context: Context, seconds: Long, label: String, rest: Pair<Long, String>?) {
+            val i = Intent(context, RestTimerService::class.java).putExtra(EXTRA_SECONDS, seconds).putExtra(EXTRA_LABEL, label)
+                .putExtra(EXTRA_WORK, true)
+            rest?.let { i.putExtra(EXTRA_THEN_SECONDS, it.first).putExtra(EXTRA_THEN_LABEL, it.second) }
+            context.startForegroundService(i)
         }
 
         fun stop(context: Context) {

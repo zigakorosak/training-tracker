@@ -122,6 +122,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("focus", v).apply()
 
     /** Floating rest timer over other apps while the app is in the background (needs the overlay permission). */
+    /** Done on a timed set (`2x15s`) first counts the set down, then the rest. */
+    var timedSets: Boolean
+        get() = sp.getBoolean("timedSets", true)
+        set(v) = sp.edit().putBoolean("timedSets", v).apply()
+
     var bubble: Boolean
         get() = sp.getBoolean("bubble", false)
         set(v) = sp.edit().putBoolean("bubble", v).apply()

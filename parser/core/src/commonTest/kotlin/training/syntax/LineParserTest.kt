@@ -32,6 +32,13 @@ class LineParserTest {
         assertEquals(SetSpec(null, false, true, listOf(Target.RpeTarget(8.0))), ok("D. Pushup @ xrpe8").sets)
     }
 
+    @Test fun noAsk() {
+        val e = ok("Neck curl @10 2x20 noask #neck")
+        assertEquals("Neck curl", e.name)
+        assertTrue(e.settings.noAsk)
+        assertEquals(listOf("neck"), e.tags)
+    }
+
     @Test fun myoNeedsTarget() {
         assertEquals(Target.Myo(10, Duration(20.0)), ok("Leg curl @ 2xmyo10(r20s)").sets!!.targets[0])
         assertTrue(line("Leg curl @ 1xmyo").second.isNotEmpty())

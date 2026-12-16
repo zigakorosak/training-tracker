@@ -94,6 +94,20 @@ internal fun SettingsScreen(vm: SessionViewModel, onPickFolder: () -> Unit, onPi
                 )
                 Divider()
 
+                Section("Timed sets")
+                Row(
+                    Modifier.fillMaxWidth().clickable { vm.toggleTimedSets(!vm.timedSets) }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Done on a set for time (2x15s) starts a countdown for the set, then the rest.",
+                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Switch(checked = vm.timedSets, onCheckedChange = null)
+                }
+                Divider()
+
                 Section("Floating rest timer")
                 Row(
                     Modifier.fillMaxWidth().clickable {

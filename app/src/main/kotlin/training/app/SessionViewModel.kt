@@ -446,20 +446,41 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         if (!nowDone) return
         // the last set of the workout: nothing left to rest for
         val after = _screen.value as? Screen.Session ?: return
-        if (after.lines.all { l -> l.sets.all { it.done } }) return
+        val lastSet = after.lines.all { l -> l.sets.all { it.done } }
         val p = s.next.lines[line]
         val block = blocks(s.next).first { line in it }
         val partnerPending = block.any { j -> j > line && s.lines[j].sets.getOrNull(set)?.done == false }
         val every = p.source.settings.every
-        when {
-            every != null -> startTimer(every.seconds.toLong(), "${p.name}: next set on the clock")
+        val rest: Pair<Long, String>? = when {
+            every != null -> every.seconds.toLong() to "${p.name}: next set on the clock"
             partnerPending -> innerRest(p)?.let { r ->
                 val nextName = s.next.lines[block.first { j -> j > line && s.lines[j].sets.getOrNull(set)?.done == false }].name
-                startTimer(r.seconds.toLong(), "Rest, then $nextName")
+                r.seconds.toLong() to "Rest, then $nextName"
             }
-            p.rest.seconds > 0 -> startTimer(p.rest.seconds.toLong(), "Rest after ${p.name}")
+            p.rest.seconds > 0 -> p.rest.seconds.toLong() to "Rest after ${p.name}"
+            else -> null
+        }.takeUnless { lastSet }
+        // a timed set (2x15s) counts the set down first, then the rest
+        val work = if (timedSets) setSeconds(p, s.lines[line].sets[set].value, set) else null
+        when {
+            work != null -> RestTimerService.start(getApplication(), work, "${p.name}: set ${set + 1}", rest)
+            rest != null -> startTimer(rest.first, rest.second)
         }
     }
+
+    /** Seconds of a timed set: what is in its field, else the program's target. */
+    private fun setSeconds(p: PrescribedLine, value: String, set: Int): Long? {
+        val targets = p.sets?.targets ?: return null
+        val t = targets.getOrNull(set) ?: targets.lastOrNull()
+        if (t !is Target.Timed) return null
+        val typed = value.trim().let { v -> v.toDoubleOrNull() ?: parseDuration(v)?.seconds }
+        return (typed ?: t.seconds).toLong().takeIf { it > 0 }
+    }
+
+    var timedSets by mutableStateOf(prefs.timedSets)
+        private set
+
+    fun toggleTimedSets(on: Boolean) { prefs.timedSets = on; timedSets = on }
 
     fun startTimer(seconds: Long, label: String) = RestTimerService.start(getApplication(), seconds, label)
     fun stopTimer() = RestTimerService.stop(getApplication())

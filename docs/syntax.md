@@ -254,6 +254,7 @@ Modifiers take a short or long keyword, with or without a space.
 | Jump | `j2.5`, `jump2.5` | sticky: applies to all later lines of that exercise until changed |
 | Progression | `pdouble`, `pdouble(j1)`, `phold`/`p0`, `psaw`, `p2` | name = built-in or preamble progression; number = jumps per progression; lines without `@` never progress |
 | Not counted | `nocount` | sets the working weight but is not training: no volume, no best set; see Not counted |
+| No asking | `noask` | the app ticks a set as planned without asking what was done (lines not meant to progress: neck, grip, prehab); exercise lines only, edit the set by hand if it differs |
 | Comment | `// text` | works in program and log files |
 
 ## History and jumps
