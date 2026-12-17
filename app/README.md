@@ -75,7 +75,7 @@ Each card's menu adds or removes a set and opens a note. The top menu switches t
 
 Android asks once to allow drawing over other apps.
 
-**Finish** writes `logs/YYYY-MM-DD.md`. Sets not done are written as `-`. Everything you enter is saved as a draft after each change, so a session survives the app being closed or killed.
+**Finish** writes `logs/YYYY-MM-DD.md`; a second session that day is added below the first, with its own header. Sets not done are written as `-`. Everything you enter is saved as a draft after each change, so a session survives the app being closed or killed.
 
 ### History
 

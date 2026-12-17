@@ -30,17 +30,10 @@ class DataFolder(val root: File) {
             ?.forEach { put("body/" + it.name, it.readText()) }
     }
 
-    /** Writes a session log as logs/YYYY-MM-DD.md, or -2, -3 … when that day already has one. */
-    fun writeLog(date: Day, text: String): File {
-        val logs = File(root, "logs").apply { mkdirs() }
-        var f = File(logs, "$date.md")
-        var n = 2
-        while (f.exists()) f = File(logs, "$date-${n++}.md")
-        f.writeText(text)
-        return f
-    }
+    /** Writes a session log to logs/YYYY-MM-DD.md: one file per day, a second session of the day added below the first. */
+    fun writeLog(date: Day, text: String): File = appendToLog(date, text.trimEnd() + "\n")
 
-    /** Adds a block (settings changes) to logs/YYYY-MM-DD.md, creating the file when the day has none. */
+    /** Adds a block (a session, or settings changes) to logs/YYYY-MM-DD.md, creating the file when the day has none. */
     fun appendToLog(date: Day, block: String): File {
         val f = File(File(root, "logs").apply { mkdirs() }, "$date.md")
         val old = if (f.exists()) f.readText().trimEnd() else ""

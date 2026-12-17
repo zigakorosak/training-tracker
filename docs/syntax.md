@@ -9,7 +9,7 @@ This is the file format the training tracker reads and writes: programs, session
 ```
 training/
   programs/      programs, written by hand; read only
-  logs/          one file per session (plus settings-only blocks); the source of truth
+  logs/          one file per day: its sessions and settings blocks; the source of truth
   body/          body measurements, one file per year (bw-2026.md)
   generated/     combined logs, made on request; never read
 ```
@@ -354,7 +354,7 @@ C. Row 1x20min/+2min*2/20min
 
 ## Logs
 
-The app writes one file per session; those files are the source of truth and can be edited freely.
+The app writes one file per day (`logs/YYYY-MM-DD.md`), a second session of the day added below the first; those files are the source of truth and can be edited freely.
 
 - Each session is a self-contained block starting with a header, so blocks work equally as separate files or concatenated:
 
