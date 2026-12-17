@@ -46,18 +46,18 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import training.app.SessionViewModel
-import training.syntax.BodySeries
-import training.syntax.Day
-import training.syntax.Workspace
-import training.syntax.bodyLabel
-import training.syntax.bodySeries
-import training.syntax.bodyUnit
-import training.syntax.fmtNum
-import training.syntax.isBodyColumn
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import training.app.SessionViewModel
+import training.common.BodySeries
+import training.common.Day
+import training.common.bodyLabel
+import training.common.bodyUnit
+import training.common.fmtNum
+import training.common.isBodyColumn
+import training.syntax.Workspace
+import training.syntax.bodySeries
 
 // Body measurements: bodyweight, waist, arm, … from body/bw-YYYY.md. Numbers only, no verdicts.
 

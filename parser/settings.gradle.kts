@@ -12,7 +12,7 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "training"
-include(":core", ":cli")
+include(":common", ":training", ":cli")
 
 // The Android app builds only where an Android SDK is set up (local.properties sdk.dir or ANDROID_HOME),
 // so the parser and CLI build anywhere.

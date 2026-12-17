@@ -1,6 +1,6 @@
 # Android app
 
-Logs a session on your phone from the plain files in your data folder. It shows the next session with every weight worked out, takes each set as you do it, times your rest, and writes the log file when you finish. It is built with Kotlin and Jetpack Compose on the shared parser in [`../parser/core`](../parser).
+Logs a session on your phone from the plain files in your data folder. It shows the next session with every weight worked out, takes each set as you do it, times your rest, and writes the log file when you finish. It is built with Kotlin and Jetpack Compose on the shared parser in [`../parser/training`](../parser).
 
 ![Program list, a set in progress, exercise history and weekly volume](../docs/images/app.png)
 

@@ -4,7 +4,7 @@
 # Nothing updates the plugin by itself: run this when you want a new version.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-(cd parser && ./gradlew -q :core:jsNodeTest :core:jsProductionLibraryDistribution)
+(cd parser && ./gradlew -q :training:jsNodeTest :training:jsProductionLibraryDistribution)
 (cd obsidian && npm ci --no-audit --no-fund >/dev/null && npm run build --silent)
 cp obsidian/manifest.json obsidian/styles.css obsidian/dist/
 echo "built obsidian/dist ($(grep '"version"' obsidian/manifest.json | tr -d ' ,'))"

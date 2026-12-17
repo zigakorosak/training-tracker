@@ -6,7 +6,7 @@ plugins {
 kotlin { jvmToolchain(21) }
 
 dependencies {
-    implementation(project(":core"))
+    implementation(project(":training"))
     testImplementation(kotlin("test"))
 }
 

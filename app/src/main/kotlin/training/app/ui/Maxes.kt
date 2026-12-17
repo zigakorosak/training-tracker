@@ -40,8 +40,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import training.app.Screen
 import training.app.SessionViewModel
+import training.common.fmtNum
 import training.syntax.MaxInfo
-import training.syntax.fmtNum
 
 // Maxes of a program. Numbers only: the best estimated 1RM is shown next to each max, and nothing
 // suggests raising or lowering one. A change is a `!max` line in today's log.

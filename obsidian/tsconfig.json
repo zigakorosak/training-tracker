@@ -8,7 +8,7 @@
     "lib": ["DOM", "ES2020"],
     "skipLibCheck": true,
     "paths": {
-      "training-core": ["../parser/core/build/dist/js/productionLibrary/training-core.d.mts"]
+      "training-core": ["../parser/training/build/dist/js/productionLibrary/training-core.d.mts"]
     }
   },
   "include": ["src/**/*.ts"]

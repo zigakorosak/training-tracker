@@ -1,5 +1,7 @@
 package training.app
 
+import training.common.*
+
 import android.app.Application
 import android.os.Environment
 import androidx.compose.runtime.getValue
@@ -7,14 +9,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import java.io.File
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import training.syntax.*
-import java.io.File
-import java.time.LocalDate
 
 /** One set as shown on screen: what was lifted and done, as text the log syntax understands. */
 data class SetEntry(val load: String, val value: String, val done: Boolean = false)

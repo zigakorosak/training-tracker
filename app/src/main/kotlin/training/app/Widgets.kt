@@ -17,20 +17,20 @@ import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.view.View
 import android.widget.RemoteViews
-import training.syntax.BodySeries
-import training.syntax.Day
-import training.syntax.bodyLabel
-import training.syntax.bodySeries
+import java.io.File
+import java.time.LocalDate
+import kotlin.concurrent.thread
+import training.common.BodySeries
+import training.common.Day
+import training.common.bodyLabel
+import training.common.fmtNum
 import training.syntax.Resolver
 import training.syntax.Workspace
-import training.syntax.fmtNum
+import training.syntax.bodySeries
 import training.syntax.parseLog
 import training.syntax.programOf
 import training.syntax.trained
 import training.syntax.weeklyVolume
-import java.io.File
-import java.time.LocalDate
-import kotlin.concurrent.thread
 
 // Home-screen widgets: Next session, Volume, Bodyweight, and an Overview of the three. Each reads the
 // data folder like the app does, off the main thread, and is redrawn when the app saves something and

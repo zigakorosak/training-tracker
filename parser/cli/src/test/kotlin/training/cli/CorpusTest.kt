@@ -1,10 +1,10 @@
 package training.cli
 
-import training.syntax.Severity
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import training.common.Severity
 
 /** Every file in examples/ (logs/, programs/, body/) must parse without errors. */
 class CorpusTest {

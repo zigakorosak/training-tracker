@@ -1,9 +1,9 @@
-// Bundles src/main.ts and the Kotlin parser (compiled to JS by ../parser: ./gradlew :core:jsProductionLibraryDistribution)
+// Bundles src/main.ts and the Kotlin parser (compiled to JS by ../parser: ./gradlew :training:jsProductionLibraryDistribution)
 // into one main.js, as Obsidian expects.
 import esbuild from 'esbuild'
 import { fileURLToPath } from 'node:url'
 
-const core = fileURLToPath(new URL('../parser/core/build/dist/js/productionLibrary/training-core.mjs', import.meta.url))
+const core = fileURLToPath(new URL('../parser/training/build/dist/js/productionLibrary/training-core.mjs', import.meta.url))
 
 await esbuild.build({
   entryPoints: ['src/main.ts'],

@@ -42,7 +42,7 @@ trening --dir ../examples combined --run 1
 ## Tests
 
 ```
-./gradlew :core:allTests                       # unit tests on the JVM and on Node
+./gradlew :common:allTests :training:allTests  # unit tests on the JVM and on Node
 ./gradlew test                                 # also checks that every file in ../examples parses
 ./gradlew test -Pcorpus=/path/to/data          # the same check on your own data folder
 ```
@@ -50,10 +50,15 @@ trening --dir ../examples combined --run 1
 ## Code
 
 ```
-core/src/commonMain/kotlin/training/syntax/
+common/src/commonMain/kotlin/training/common/   shared by every parser; uses neither training nor nutrition
+  Common.kt       diagnostics, durations, numbers, // comments
+  Preamble.kt     the YAML preamble, ignore: true and ignore/ folders
+  Body.kt         the body log: parsing, measurements, adding an entry
+  Day.kt          dates without a library
+training/src/commonMain/kotlin/training/syntax/ the training parser
   Model.kt        parsed data types
   LineParser.kt   exercise lines: tokens, loads, sets, [results]
-  FileParsers.kt  logs, programs (with their YAML preamble), body log
+  FileParsers.kt  logs and programs
   Workspace.kt    a whole data folder: sessions, programs, body log, aliases
   Resolver.kt     the next session: position, loads, rep stages, steps, waves, percentages, bodyweight, deloads
   LogWriter.kt    a finished session to log text
@@ -61,8 +66,7 @@ core/src/commonMain/kotlin/training/syntax/
   Combined.kt     program runs and the combined log
   State.kt        maxes in force, bodyweight lines, settings blocks, end of a wave, the next program
   LogForm.kt      log lines as form fields, and fields back into the [ ] (Obsidian fill-in form)
-  Day.kt          dates without a library
-core/src/jsMain/  the JavaScript API used by the Obsidian plugin
+training/src/jsMain/  the JavaScript API used by the Obsidian plugin
 cli/              the command line tool
 ```
 

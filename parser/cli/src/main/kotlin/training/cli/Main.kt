@@ -1,8 +1,10 @@
 package training.cli
 
-import training.syntax.*
+import training.common.*
+
 import java.io.File
 import kotlin.system.exitProcess
+import training.syntax.*
 
 private const val USAGE = """usage: trening [--dir DIR] COMMAND
 

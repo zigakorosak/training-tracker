@@ -3,12 +3,12 @@ package training.app
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
-import training.syntax.Day
 import java.io.File
 import java.io.FileOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-import training.syntax.IGNORE_FOLDER
+import training.common.Day
+import training.common.IGNORE_FOLDER
 
 /**
  * The data folder (logs/, programs/, body/), read and written with plain file access.

@@ -58,4 +58,4 @@ The plugin never updates itself: rebuild and copy it to get a new version.
 
 ## Development
 
-`src/main.ts` is the whole plugin. `esbuild` bundles it with the Kotlin parser from `../parser/core` (built by `:core:jsProductionLibraryDistribution`). The parser's tests run on JavaScript as well as the JVM (`./gradlew :core:allTests`).
+`src/main.ts` is the whole plugin. `esbuild` bundles it with the Kotlin parser from `../parser/training` (built by `:training:jsProductionLibraryDistribution`). The parser's tests run on JavaScript as well as the JVM (`./gradlew :training:allTests`).
