@@ -278,7 +278,15 @@ class Resolver(val ws: Workspace, val program: Program) {
         if (isDeload) notes += "deload: $deloadProfile"
         else if (deload != false && pos.micro in meso.deloads) notes += "deload week, but this session is marked nodeload"
         val ctx = Ctx(date, pos, meso, session, logged, bw, sessionRest, sessionProg, isDeload)
-        val lines = session.exercises.map { resolveLine(it, ctx) }
+        // `nocount` and `noask` on the session or meso heading apply to every line below it
+        val headNoCount = session.settings.noCount || meso.settings.noCount
+        val headNoAsk = session.settings.noAsk || meso.settings.noAsk
+        val lines = session.exercises.map { ex ->
+            val e = if ((headNoCount && !ex.settings.noCount) || (headNoAsk && !ex.settings.noAsk))
+                ex.copy(settings = ex.settings.copy(noCount = ex.settings.noCount || headNoCount, noAsk = ex.settings.noAsk || headNoAsk))
+            else ex
+            resolveLine(e, ctx)
+        }
         return NextSession(program, pos, date, sessionRest, sessionProg, bw, bwLog == null && bwPre != null && lines.any { it.source.load is Load.Bodyweight }, recordsPosition, isDeload, deloadProfile, lines, notes)
     }
 

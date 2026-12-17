@@ -154,6 +154,10 @@ class Prefs(context: Context) {
     var volNumber: String
         get() = sp.getString("vol_number", "latest")!!
         set(v) = sp.edit().putString("vol_number", v).apply()
+    /** Volume page: all sets, the `nocount` ones in their own colour, instead of hard sets only. */
+    var volAll: Boolean
+        get() = sp.getBoolean("vol_all", false)
+        set(v) = sp.edit().putBoolean("vol_all", v).apply()
 
     /** Body page: the measurement shown (a body log column) and how many months back, 0 for all. */
     var bodyMetric: String

@@ -358,14 +358,29 @@ class ResolverTest {
         assertEquals("A", n.position.session, "a nocount session never moves the program on")
         assertEquals(80.0, n.line("Bench").load.kg(), "nocount @80 = start at 80")
         assertEquals(listOf(mapOf("back" to 3)), weeklyVolume(ws).map { it.sets })
+        assertEquals(listOf(mapOf("biceps" to 3)), weeklyVolume(ws).map { it.easy }, "a nocount line is kept apart, not dropped")
+        assertNotNull(history(ws, "Curl").single().best, "a nocount line is still training")
         val squat = history(ws, "Squat").single()
         assertFalse(squat.counted)
         assertNull(squat.best)
         assertEquals(listOf("Row", "Curl", "Squat", "Bench"), loggedExercises(ws).map { it.first })
     }
 
-    @Test fun nocountNotOnProgramHeadings() {
-        val d = parseProgram("### A nocount\nA. Bench @60 3x8", "p.md").diagnostics.map { it.message }
-        assertTrue(d.any { "nocount goes on" in it }, d.toString())
+    @Test fun nocountOnProgramHeadingGoesOnEachLine() {
+        val p = "---\nrotation: [A, B]\n---\n### A nocount noask\nA. Plank 2x30s #abs\n### B\nA. Squat @100 3x5 #quads"
+        val ws = Workspace.load(mapOf("programs/p.md" to p))
+        assertEquals(emptyList(), ws.diagnostics)
+        val n = Resolver(ws, ws.programs.single()).next(Day.parse("2026-01-05")!!)
+        val plank = n.lines.single()
+        assertTrue(plank.source.settings.noCount && plank.source.settings.noAsk)
+        val text = renderSession(n, listOf(Result(null, emptyList(), listOf(SetResult.Timed(30.0)), emptyList(), false, null, emptyList(), null)))
+        assertContains(text, "A. Plank 2x30s #abs nocount noask [30s]")
+        assertFalse(text.lines().first().contains("nocount"), "the header stays a normal session")
+        // the session counts: the program moves on, and the sets are kept apart from hard sets
+        val ws2 = Workspace.load(mapOf("programs/p.md" to p, "logs/l.md" to text))
+        assertEquals(emptyList(), ws2.diagnostics)
+        assertEquals("B", Resolver(ws2, ws2.programs.single()).next(Day.parse("2026-01-06")!!).position.session)
+        assertEquals(listOf(mapOf("abs" to 2)), weeklyVolume(ws2).map { it.easy })
+        assertEquals(listOf(emptyMap<String, Int>()), weeklyVolume(ws2).map { it.sets })
     }
 }

@@ -16,8 +16,17 @@ fun setsDone(ex: ExerciseLine, myoWeight: Int = 3): Int {
     return if (myo) n * myoWeight else n
 }
 
-/** Working sets of one period: [week] is the period's first day (a Monday for weeks). */
-data class WeekVolume(val week: Day, val sets: Map<String, Int>, val untagged: Map<String, Int>)
+/**
+ * Working sets of one period: [week] is the period's first day (a Monday for weeks). [sets] and [untagged]
+ * are hard sets; [easy] and [easyUntagged] the sets of `nocount` lines, kept apart for an all-sets view.
+ */
+data class WeekVolume(
+    val week: Day,
+    val sets: Map<String, Int>,
+    val untagged: Map<String, Int>,
+    val easy: Map<String, Int> = emptyMap(),
+    val easyUntagged: Map<String, Int> = emptyMap(),
+)
 
 /** Working sets per muscle tag per week (Monday start). */
 fun weeklyVolume(ws: Workspace): List<WeekVolume> = volume(ws) { it.weekStart() }
@@ -38,7 +47,8 @@ fun volume(ws: Workspace, period: (Day) -> Day): List<WeekVolume> {
         }
     }
     val sticky = mutableMapOf<String, List<String>>()
-    val weeks = mutableMapOf<Long, Pair<MutableMap<String, Int>, MutableMap<String, Int>>>()
+    class Acc { val sets = mutableMapOf<String, Int>(); val untagged = mutableMapOf<String, Int>(); val easy = mutableMapOf<String, Int>(); val easyUntagged = mutableMapOf<String, Int>() }
+    val weeks = mutableMapOf<Long, Acc>()
     for (s in ws.sessions) for (entry in s.entries) {
         if ((entry as? Entry.Setting)?.setting?.key == "all") sticky.clear()
         (entry as? Entry.Setting)?.setting?.tags()?.let { (name, tags) ->
@@ -59,11 +69,15 @@ fun volume(ws: Workspace, period: (Day) -> Day): List<WeekVolume> {
         val n = setsDone(ex)
         if (n == 0) continue
         val tags = sticky[k] ?: programTags[k]
-        val (tagged, untagged) = weeks.getOrPut(period(s.date).epochDay) { mutableMapOf<String, Int>() to mutableMapOf() }
+        val acc = weeks.getOrPut(period(s.date).epochDay) { Acc() }
+        // a nocount line is training, just not hard sets
+        val hard = !ex.settings.noCount
+        val tagged = if (hard) acc.sets else acc.easy
+        val untagged = if (hard) acc.untagged else acc.easyUntagged
         if (tags == null) untagged[ws.canonical(name)] = (untagged[ws.canonical(name)] ?: 0) + n
         for (t in tags ?: emptyList()) tagged[t] = (tagged[t] ?: 0) + n
     }
-    return weeks.entries.sortedBy { it.key }.map { (e, v) -> WeekVolume(Day.fromEpochDay(e), v.first, v.second) }
+    return weeks.entries.sortedBy { it.key }.map { (e, v) -> WeekVolume(Day.fromEpochDay(e), v.sets, v.untagged, v.easy, v.easyUntagged) }
 }
 
 data class SetPoint(val load: Double, val reps: Int) {
@@ -83,8 +97,13 @@ fun done(ex: ExerciseLine) = ex.result?.sets?.any { it != SetResult.Missed } == 
  */
 fun trained(s: Session) = s.exercises.isEmpty() || s.exercises.any { done(it) }
 
-/** False for a `nocount` line or session: it sets working weights but is not training (spec: Not counted). */
-fun counts(s: Session, ex: ExerciseLine) = !s.settings.noCount && !ex.settings.noCount
+/**
+ * False in a `nocount` session (log date header or log preamble): it sets working weights but is not
+ * training (spec: Not counted). A `nocount` line is training that is not hard sets: it counts here and
+ * only leaves the hard-set volume.
+ */
+@Suppress("UNUSED_PARAMETER")
+fun counts(s: Session, ex: ExerciseLine) = !s.settings.noCount
 
 /** [best] is null on rows that are not [counted]: they never make a best set or an estimated 1RM. */
 data class HistoryRow(val date: Day, val session: Session, val line: ExerciseLine, val best: SetPoint?, val counted: Boolean = true)
@@ -101,7 +120,7 @@ fun history(ws: Workspace, exercise: String): List<HistoryRow> {
             val counted = counts(s, ex)
             val line = when {
                 done(ex) -> ex
-                !counted && (ex.load is Load.Fixed || ex.load is Load.Bodyweight || ex.result?.loads?.isNotEmpty() == true) -> {
+                (!counted || ex.settings.noCount) && (ex.load is Load.Fixed || ex.load is Load.Bodyweight || ex.result?.loads?.isNotEmpty() == true) -> {
                     val loads = ex.result?.loads?.takeIf { it.isNotEmpty() } ?: listOf(ex.load!!)
                     ex.copy(result = Result(null, loads, emptyList(), emptyList(), hold = true, position = null, tags = emptyList(), note = null))
                 }
@@ -116,7 +135,7 @@ fun history(ws: Workspace, exercise: String): List<HistoryRow> {
 fun loggedExercises(ws: Workspace): List<Pair<String, Day>> {
     val last = linkedMapOf<String, Pair<String, Day>>()
     for (s in ws.sessions) for (ex in s.exercises) {
-        if (!done(ex) && counts(s, ex)) continue
+        if (!done(ex) && counts(s, ex) && !ex.settings.noCount) continue
         val name = ws.canonical(ex.result?.substitute ?: ex.name)
         last.remove(name.lowercase()) // re-insert, so the same day keeps log order
         last[name.lowercase()] = name to s.date

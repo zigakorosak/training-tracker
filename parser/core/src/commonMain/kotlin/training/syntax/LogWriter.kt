@@ -61,6 +61,10 @@ fun resolvedLineText(p: PrescribedLine, done: Boolean = true): String {
             "${to.count}x" + (if (values.size > 1) values.take(to.count).joinToString(",") else values[0])
         }
     }
+    // from the session or meso heading: written on the line, so the log reads the same without the program
+    val words = body.lowercase().split(Regex("""\s+"""))
+    if (p.source.settings.noCount && "nocount" !in words) body += " nocount"
+    if (p.source.settings.noAsk && "noask" !in words) body += " noask"
     if (!done) return body
     p.miniRest?.let { rest ->
         val myo = p.source.sets?.targets?.firstOrNull() as? Target.Myo

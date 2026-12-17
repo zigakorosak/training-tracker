@@ -60,7 +60,7 @@ Each card's menu adds or removes a set and opens a note. The top menu switches t
 - When every set of a weighted lift hits its target, the app asks whether to go up next time or hold.
 - When a lift should go up but has no jump yet, the app asks for the weight. The step from last time is written on the line as its jump (`j2.5`), so it is asked only once.
 - Timed, distance and unweighted lines (mobility, cardio) are ticked as written.
-- Lines marked `noask` (neck, grip, prehab) are ticked as written too.
+- Lines marked `noask` (neck, grip, prehab), or under a heading marked `noask`, are ticked as written too.
 
 **Rest timer:**
 - Starts when you tick a set; not after the last set of the workout. In a superset it starts after the last exercise of each round, plus any rest written on an earlier line of it. On EMOM lines it counts the interval.
@@ -84,7 +84,7 @@ Four tabs; swipe or tap.
 - **Exercises:** every exercise you have logged, most recent first, with a search box.
   - Tap one for its sessions, best estimated 1RM, heaviest set and a chart of estimated 1RM per session (tap a point to read it).
   - Lines marked `nocount` show greyed as "Not counted" and never count as a best.
-- **Volume:** working sets per muscle tag, one bar per period. Tap the heading to choose:
+- **Volume:** hard sets per muscle tag, one bar per period. **All sets** adds the `nocount` sets, stacked on each bar in a second colour. Tap the heading to choose:
   - bars per day, week or month;
   - the range: 7 days, 4 or 8 weeks, 3 or 6 months, a year, all of it, or any number of days, weeks or months;
   - the end date (today by default; ‹ › page through earlier ranges);

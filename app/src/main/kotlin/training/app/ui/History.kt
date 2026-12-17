@@ -15,6 +15,9 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.launch
 import training.syntax.VolumeNumber
@@ -371,9 +374,9 @@ private fun VolumePage(vm: SessionViewModel, ws: Workspace) {
         mutableStateOf(if (recent) today else v.period.plus(all.keys.max(), 1).plusDays(-1))
     }
     var choosing by remember { mutableStateOf(false) }
-    val table = volumeTable(ws, v, end, all)
+    val table = volumeTable(ws, v, end, all, withEasy = vm.volumeAll)
     val periods = table.periods
-    val top = table.rows.maxOfOrNull { r -> r.counts.max() }?.coerceAtLeast(1) ?: 1
+    val top = table.rows.maxOfOrNull { r -> r.totals.max() }?.coerceAtLeast(1) ?: 1
     val firstLogged = all.keys.minOrNull()
     val atNow = end >= today
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
@@ -385,7 +388,7 @@ private fun VolumePage(vm: SessionViewModel, ws: Workspace) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("Working sets per muscle", style = MaterialTheme.typography.titleSmall)
+                        Text(if (vm.volumeAll) "All sets per muscle" else "Hard sets per muscle", style = MaterialTheme.typography.titleSmall)
                         Text(
                             v.describe() + (periods.firstOrNull()?.let { "\n${it.short()} to ${end.short()}" } ?: ""),
                             style = MaterialTheme.typography.bodySmall,
@@ -403,6 +406,13 @@ private fun VolumePage(vm: SessionViewModel, ws: Workspace) {
                     }
                 }
             }
+            Column(Modifier.padding(top = 8.dp)) {
+                Segmented(listOf("Hard sets", "All sets"), if (vm.volumeAll) 1 else 0) { vm.showAllSets(it == 1) }
+            }
+            if (vm.volumeAll) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                VolumeKey(MaterialTheme.colorScheme.primary, "Hard sets")
+                VolumeKey(MaterialTheme.colorScheme.tertiary, "Not counted (nocount)")
+            }
             Text(
                 "The number is ${v.number.describe(v.period, atNow)}. Tap a row for every ${v.period.one}.",
                 style = MaterialTheme.typography.bodySmall,
@@ -417,7 +427,7 @@ private fun VolumePage(vm: SessionViewModel, ws: Workspace) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        items(table.rows, key = { it.tag }) { r -> VolumeRow(r.tag, r.counts, top, periods, v) }
+        items(table.rows, key = { it.tag }) { r -> VolumeRow(r.tag, r.counts, r.easy, top, periods, v) }
         if (table.untagged.isNotEmpty()) item {
             Text(
                 "No muscle tag: " + table.untagged.joinToString(", ") { "${it.first} (${it.second})" },
@@ -430,12 +440,25 @@ private fun VolumePage(vm: SessionViewModel, ws: Workspace) {
     if (choosing) VolumeSheet(v, end, today, onEnd = { end = it }, onDismiss = { choosing = false }) { vm.setVolume(it) }
 }
 
+/** Legend entry: a small square in the bar's colour, the name in text colour. */
 @Composable
-private fun VolumeRow(tag: String, counts: List<Int>, top: Int, periods: List<Day>, v: VolumeRange) {
+private fun VolumeKey(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(color))
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** One muscle: a bar per period, hard sets at the bottom and, in the all-sets view, `nocount` sets stacked on top. */
+@Composable
+private fun VolumeRow(tag: String, counts: List<Int>, easy: List<Int>, top: Int, periods: List<Day>, v: VolumeRange) {
     var open by remember { mutableStateOf(false) }
     val bar = MaterialTheme.colorScheme.primary
+    val easyBar = MaterialTheme.colorScheme.tertiary
     val empty = lineColor()
-    val number = fmtNum(v.number.of(counts))
+    val totals = if (easy.isEmpty()) counts else counts.zip(easy) { a, b -> a + b }
+    val number = fmtNum(v.number.of(totals))
     Column(Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tag.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.titleSmall, modifier = Modifier.width(110.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -443,12 +466,20 @@ private fun VolumeRow(tag: String, counts: List<Int>, top: Int, periods: List<Da
                 // many bars (daily over months): no gaps, so each stays visible
                 val gap = if (size.width / counts.size > 6.dp.toPx()) 2.dp.toPx() else 0f
                 val w = (size.width - gap * (counts.size - 1)) / counts.size
-                counts.forEachIndexed { i, n ->
+                val r = CornerRadius(minOf(2.dp.toPx(), w / 2))
+                totals.forEachIndexed { i, n ->
                     val x = i * (w + gap)
-                    if (n == 0) drawRect(empty, Offset(x, size.height - 1.dp.toPx()), Size(w, 1.dp.toPx()))
-                    else {
-                        val h = (size.height * n / top).coerceAtLeast(2.dp.toPx())
-                        drawRoundRect(bar.copy(alpha = if (i == counts.lastIndex) 1f else 0.55f), Offset(x, size.height - h), Size(w, h), CornerRadius(minOf(2.dp.toPx(), w / 2)))
+                    val alpha = if (i == counts.lastIndex) 1f else 0.55f
+                    if (n == 0) { drawRect(empty, Offset(x, size.height - 1.dp.toPx()), Size(w, 1.dp.toPx())); return@forEachIndexed }
+                    val h = (size.height * n / top).coerceAtLeast(2.dp.toPx())
+                    val hardH = h * counts[i] / n
+                    if (counts[i] > 0) drawRoundRect(bar.copy(alpha = alpha), Offset(x, size.height - hardH), Size(w, hardH), r)
+                    // nocount sets on top, a 2 dp gap between the two
+                    val e = easy.getOrNull(i) ?: 0
+                    if (e > 0) {
+                        val split = if (counts[i] > 0) gap.coerceAtLeast(1.dp.toPx()) else 0f
+                        val eh = (h - hardH - split).coerceAtLeast(1.dp.toPx())
+                        drawRoundRect(easyBar.copy(alpha = alpha), Offset(x, size.height - h), Size(w, eh), r)
                     }
                 }
             }
@@ -457,8 +488,10 @@ private fun VolumeRow(tag: String, counts: List<Int>, top: Int, periods: List<Da
             }
         }
         if (open) Text(
-            periods.zip(counts).filter { it.second > 0 || periods.size <= 16 }.joinToString("   ") { (d, n) -> "${v.period.label(d)}: $n" }
-                .ifEmpty { "Nothing in this range" },
+            periods.indices.filter { totals[it] > 0 || periods.size <= 16 }.joinToString("   ") { i ->
+                val e = easy.getOrNull(i) ?: 0
+                "${v.period.label(periods[i])}: ${counts[i]}" + if (e > 0) " + $e" else ""
+            }.ifEmpty { "Nothing in this range" },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 6.dp),

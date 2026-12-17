@@ -642,6 +642,11 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         prefs.volPeriod = v.period.key; prefs.volLength = v.length; prefs.volUnit = v.unit.key; prefs.volNumber = v.number.key
     }
 
+    var volumeAll by mutableStateOf(prefs.volAll)
+        private set
+
+    fun showAllSets(on: Boolean) { prefs.volAll = on; volumeAll = on }
+
     var bubble by mutableStateOf(prefs.bubble)
         private set
 

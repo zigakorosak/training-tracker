@@ -44,7 +44,7 @@ internal fun isTokenStart(word: String, next: String?, place: Place): Boolean {
     if (w.startsWith("@") || w.startsWith("#")) return true
     if (w == "nodeload" && place != Place.SESSION) return true
     if (w == "nocount") return true
-    if (w == "noask" && place != Place.SESSION && place != Place.HEADING) return true
+    if (w == "noask" && place != Place.SESSION) return true
     if (setStart.containsMatchIn(w) || inheritedSetStart.containsMatchIn(w)) return true
     if (modifierStart.containsMatchIn(w)) return true
     if (w in longForms && next != null && longFormValue(w, next)) return true
@@ -111,10 +111,8 @@ internal fun readTokens(words: List<String>, place: Place, line: Int, r: Reporte
             modifierStart.containsMatchIn(w) -> s = applyModifier(w.substring(0, 1), w.substring(1), s, line, r)
             w == "all" -> s = s.copy(everyAll = true)
             w == "nodeload" && place != Place.SESSION -> s = s.copy(noDeload = true)
-            w == "nocount" ->
-                if (place == Place.HEADING) r.error(line, "nocount goes on exercise lines or log date headers, not program headings")
-                else s = s.copy(noCount = true)
-            w == "noask" && place != Place.SESSION && place != Place.HEADING -> s = s.copy(noAsk = true)
+            w == "nocount" -> s = s.copy(noCount = true)
+            w == "noask" && place != Place.SESSION -> s = s.copy(noAsk = true)
             Regex("""^p([a-z]\w*|\d+)(\(.*\))?(\.\d+)?$""").matches(w) -> s = s.copy(progression = w.substring(1))
             place == Place.SESSION && w == "deload" -> run.deload = true
             place == Place.SESSION && Regex("""^meso\d+\.\d+$""").matches(w) -> {

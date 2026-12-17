@@ -70,20 +70,27 @@ data class VolumeRange(val period: VolumePeriod, val length: Int, val unit: Volu
     companion object { val DEFAULT = VolumeRange(VolumePeriod.WEEK, 8, VolumePeriod.WEEK, VolumeNumber.LATEST) }
 }
 
-/** One muscle's working sets per period of a [VolumeTable]. */
-data class VolumeRow(val tag: String, val counts: List<Int>)
+/** One muscle's working sets per period of a [VolumeTable]; [easy]: its `nocount` sets, in an all-sets table. */
+data class VolumeRow(val tag: String, val counts: List<Int>, val easy: List<Int> = emptyList()) {
+    /** Hard plus `nocount` sets per period. */
+    val totals: List<Int> get() = if (easy.isEmpty()) counts else counts.zip(easy) { a, b -> a + b }
+}
 
 /** Working sets per muscle for the periods of a range; rows sorted by the latest period, then the total. */
 data class VolumeTable(val periods: List<Day>, val rows: List<VolumeRow>, val untagged: List<Pair<String, Int>>)
 
-/** [all]: `volume(ws, range.period::start)` by period start, when the caller keeps it between calls. */
-fun volumeTable(ws: Workspace, range: VolumeRange, end: Day, all: Map<Day, WeekVolume>? = null): VolumeTable {
+/**
+ * [all]: `volume(ws, range.period::start)` by period start, when the caller keeps it between calls.
+ * [withEasy]: all sets, the `nocount` ones in each row's [VolumeRow.easy]; otherwise hard sets only.
+ */
+fun volumeTable(ws: Workspace, range: VolumeRange, end: Day, all: Map<Day, WeekVolume>? = null, withEasy: Boolean = false): VolumeTable {
     val byPeriod = all ?: volume(ws) { range.period.start(it) }.associateBy { it.week }
     val periods = range.periods(end, ws.sessions.firstOrNull()?.date)
-    val tags = periods.flatMap { byPeriod[it]?.sets?.keys ?: emptySet() }.toSet()
-    val rows = tags.map { t -> VolumeRow(t, periods.map { byPeriod[it]?.sets?.get(t) ?: 0 }) }
-        .sortedWith(compareByDescending<VolumeRow> { it.counts.last() }.thenByDescending { it.counts.sum() })
-    val untagged = periods.flatMap { byPeriod[it]?.untagged?.entries ?: emptySet() }
+    val tags = periods.flatMap { (byPeriod[it]?.sets?.keys ?: emptySet()) + (if (withEasy) byPeriod[it]?.easy?.keys ?: emptySet() else emptySet()) }.toSet()
+    val rows = tags.map { t ->
+        VolumeRow(t, periods.map { byPeriod[it]?.sets?.get(t) ?: 0 }, if (withEasy) periods.map { byPeriod[it]?.easy?.get(t) ?: 0 } else emptyList())
+    }.sortedWith(compareByDescending<VolumeRow> { it.totals.last() }.thenByDescending { it.totals.sum() })
+    val untagged = periods.flatMap { (byPeriod[it]?.untagged?.entries ?: emptySet()) + (if (withEasy) byPeriod[it]?.easyUntagged?.entries ?: emptySet() else emptySet()) }
         .groupBy({ it.key }, { it.value }).map { it.key to it.value.sum() }.sortedByDescending { it.second }
     return VolumeTable(periods, rows, untagged)
 }
