@@ -32,6 +32,12 @@ class LineParserTest {
         assertEquals(SetSpec(null, false, true, listOf(Target.RpeTarget(8.0))), ok("D. Pushup @ xrpe8").sets)
     }
 
+    @Test fun count() {
+        val e = ok("Squat @100 3x5 count #quads")
+        assertEquals("Squat", e.name)
+        assertTrue(e.settings.count)
+    }
+
     @Test fun noAsk() {
         val e = ok("Neck curl @10 2x20 noask #neck")
         assertEquals("Neck curl", e.name)

@@ -267,7 +267,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                         meso = next.position.meso,
                         micro = next.position.micro,
                         deload = next.deload,
-                        lastDone = ws.sessions.lastOrNull { it.name?.lowercase() in names && !it.settings.noCount && trained(it) }?.date,
+                        lastDone = ws.sessions.lastOrNull { it.name?.lowercase() in names && trained(it) }?.date,
                         inProgress = draftName != null && draftName in names,
                         continueWith = if (next.notes.any { it.startsWith("program finished") }) nextProgram(ws, p)?.let { it.file to it.name } else null,
                     )

@@ -65,7 +65,6 @@ fun volume(ws: Workspace, period: (Day) -> Day): List<WeekVolume> {
         if (ex.tags.isNotEmpty() && ex.result?.substitute == null) {
             sticky[k] = if (ex.tags == listOf("none")) emptyList() else ex.tags
         }
-        if (!counts(s, ex)) continue
         val n = setsDone(ex)
         if (n == 0) continue
         val tags = sticky[k] ?: programTags[k]
@@ -98,14 +97,9 @@ fun done(ex: ExerciseLine) = ex.result?.sets?.any { it != SetResult.Missed } == 
 fun trained(s: Session) = s.exercises.isEmpty() || s.exercises.any { done(it) }
 
 /**
- * False in a `nocount` session (log date header or log preamble): it sets working weights but is not
- * training (spec: Not counted). A `nocount` line is training that is not hard sets: it counts here and
- * only leaves the hard-set volume.
+ * [counted] is false on a "start here" row (a `nocount` line with a load and no result): it sets the
+ * working weight but was not done, so it has no [best] set and no estimated 1RM.
  */
-@Suppress("UNUSED_PARAMETER")
-fun counts(s: Session, ex: ExerciseLine) = !s.settings.noCount
-
-/** [best] is null on rows that are not [counted]: they never make a best set or an estimated 1RM. */
 data class HistoryRow(val date: Day, val session: Session, val line: ExerciseLine, val best: SetPoint?, val counted: Boolean = true)
 
 /**
@@ -117,10 +111,10 @@ fun history(ws: Workspace, exercise: String): List<HistoryRow> {
     val k = ws.key(exercise)
     return ws.sessions.flatMap { s ->
         s.exercises.filter { ws.key(it.result?.substitute ?: it.name) == k }.mapNotNull { ex ->
-            val counted = counts(s, ex)
+            val counted = done(ex)
             val line = when {
-                done(ex) -> ex
-                (!counted || ex.settings.noCount) && (ex.load is Load.Fixed || ex.load is Load.Bodyweight || ex.result?.loads?.isNotEmpty() == true) -> {
+                counted -> ex
+                ex.settings.noCount && (ex.load is Load.Fixed || ex.load is Load.Bodyweight || ex.result?.loads?.isNotEmpty() == true) -> {
                     val loads = ex.result?.loads?.takeIf { it.isNotEmpty() } ?: listOf(ex.load!!)
                     ex.copy(result = Result(null, loads, emptyList(), emptyList(), hold = true, position = null, tags = emptyList(), note = null))
                 }
@@ -135,7 +129,7 @@ fun history(ws: Workspace, exercise: String): List<HistoryRow> {
 fun loggedExercises(ws: Workspace): List<Pair<String, Day>> {
     val last = linkedMapOf<String, Pair<String, Day>>()
     for (s in ws.sessions) for (ex in s.exercises) {
-        if (!done(ex) && counts(s, ex) && !ex.settings.noCount) continue
+        if (!done(ex) && !ex.settings.noCount) continue
         val name = ws.canonical(ex.result?.substitute ?: ex.name)
         last.remove(name.lowercase()) // re-insert, so the same day keeps log order
         last[name.lowercase()] = name to s.date

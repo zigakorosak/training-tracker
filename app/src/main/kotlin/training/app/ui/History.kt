@@ -269,7 +269,7 @@ private fun HistoryRowItem(r: HistoryRow) {
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(r.date.pretty(), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            if (!r.counted) Pill("Not counted")
+            if (!r.counted) Pill("Start here")
         }
         r.line.result?.let { Text(resultText(it), style = MaterialTheme.typography.bodyMedium, color = if (r.counted) MaterialTheme.colorScheme.onSurface else muted) }
         r.best?.let {

@@ -31,11 +31,11 @@ fun programOf(ws: Workspace, s: Session): Program? {
     }.maxByOrNull { it.second }?.first
 }
 
-/** Runs of training, oldest first. Settings-only blocks, `nocount` sessions and logs never filled in neither start nor break a run. */
+/** Runs of training, oldest first. Settings-only blocks and logs never filled in neither start nor break a run. */
 fun programRuns(ws: Workspace): List<ProgramRun> {
     val runs = mutableListOf<ProgramRun>()
     for (s in ws.sessions) {
-        if (s.name == null || s.settings.noCount || s.exercises.isEmpty() || !trained(s)) continue
+        if (s.name == null || s.exercises.isEmpty() || !trained(s)) continue
         val p = programOf(ws, s)
         val label = p?.name ?: s.name
         val last = runs.lastOrNull()
@@ -61,7 +61,7 @@ fun combinedLog(ws: Workspace, files: Map<String, String>, from: Day, to: Day, t
     val out = StringBuilder()
     out.append("// generated on $today from logs/ -- edits here are lost when it is made again\n\n")
     out.append("# Combined log $from to $to\n\n")
-    val trainedSessions = sessions.filter { it.name != null && !it.settings.noCount && trained(it) }
+    val trainedSessions = sessions.filter { it.name != null && trained(it) }
     val programs = trainedSessions.mapNotNull { programOf(ws, it)?.name }.distinct()
     out.append("- Sessions: ${trainedSessions.size}")
     if (programs.isNotEmpty()) out.append(" (${programs.joinToString(", ")})")

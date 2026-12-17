@@ -955,7 +955,7 @@ private fun FocusPage(vm: SessionViewModel, s: Screen.Session, tick: (Int, Int) 
         }
         p.last?.line?.result?.let { r ->
             Text(
-                "Last ${p.last!!.date.pretty()}:  ${resultText(r)}" + if (p.last!!.counted) "" else " (not counted)",
+                "Last ${p.last!!.date.pretty()}:  ${resultText(r)}" + if (p.last!!.counted) "" else " (start here)",
                 style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.padding(top = 8.dp),
             )
         }
@@ -1129,7 +1129,7 @@ private fun LineCard(vm: SessionViewModel, s: Screen.Session, i: Int, p: Prescri
             p.last?.let { last ->
                 last.line.result?.let { r ->
                     Text(
-                        "Last ${last.date.pretty()}:  ${resultText(r)}" + if (last.counted) "" else " (not counted)",
+                        "Last ${last.date.pretty()}:  ${resultText(r)}" + if (last.counted) "" else " (start here)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 8.dp),

@@ -69,7 +69,7 @@ internal class WidgetData(
                 val names = p.mesos.flatMap { m -> m.sessions.map { it.name.lowercase() } }.toSet()
                 val draft = prefs.draft?.let { parseLog(it, "draft").value.firstOrNull() }?.takeIf { it.date == today && it.name?.lowercase() in names }
                 session = draft?.name ?: n.position.session
-                val last = ws.sessions.lastOrNull { it.name?.lowercase() in names && !it.settings.noCount && trained(it) }?.date
+                val last = ws.sessions.lastOrNull { it.name?.lowercase() in names && trained(it) }?.date
                 detail = listOfNotNull(
                     if (draft != null) "In progress" else if (n.deload) "Deload" else null,
                     "meso ${n.position.meso}, week ${n.position.micro}",

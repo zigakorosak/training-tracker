@@ -53,6 +53,8 @@ class HistoryItem(val date: String, val result: String, val best: String, val e1
 class VolumeView(
     val periods: Array<String>, val tags: Array<String>, val counts: Array<IntArray>, val numbers: Array<String>,
     val untagged: Array<String>, val describe: String, val numberLabel: String,
+    /** With all sets: each row's `nocount` sets per period (empty arrays otherwise); [numbers] then count both. */
+    val easy: Array<IntArray>,
 )
 
 /** The body log [text] (null: no file yet) with today's [bw] added in its bw column (spec: Body log). */
@@ -127,7 +129,7 @@ class TrainingData(paths: Array<String>, texts: Array<String>) {
                 load = load,
                 how = how,
                 details = details.toTypedArray(),
-                last = p.last?.let { r -> "${r.date}: " + (r.line.result?.let(::renderResult) ?: "") + if (r.counted) "" else " (not counted)" } ?: "",
+                last = p.last?.let { r -> "${r.date}: " + (r.line.result?.let(::renderResult) ?: "") + if (r.counted) "" else " (start here)" } ?: "",
                 alternatives = p.alternatives.map { a -> a.name + ((a.load as? ResolvedLoad.Value)?.let { " " + fmtNum(it.kg.first()) + " kg" } ?: "") }.toTypedArray(),
                 notes = p.notes.toTypedArray(),
             )
@@ -166,20 +168,21 @@ class TrainingData(paths: Array<String>, texts: Array<String>) {
     /**
      * Working sets per muscle tag: a column per [period] (day, week, month) over the last [length] [unit]s
      * ending [endDate] (0: since the first log), with each muscle's [number] (latest, average, total).
-     * Shared with the app (VolumeRange), so both count the same.
+     * [all]: hard and `nocount` sets; otherwise hard sets only. Shared with the app (VolumeRange), so both count the same.
      */
-    fun volume(endDate: String, period: String, length: Int, unit: String, number: String): VolumeView {
-        val end = Day.parse(endDate) ?: return VolumeView(emptyArray(), emptyArray(), emptyArray(), emptyArray(), emptyArray(), "", "")
+    fun volume(endDate: String, period: String, length: Int, unit: String, number: String, all: Boolean): VolumeView {
+        val end = Day.parse(endDate) ?: return VolumeView(emptyArray(), emptyArray(), emptyArray(), emptyArray(), emptyArray(), "", "", emptyArray())
         val range = VolumeRange(VolumePeriod.of(period), length, VolumePeriod.of(unit), VolumeNumber.of(number))
-        val t = volumeTable(ws, range, end)
+        val t = volumeTable(ws, range, end, withEasy = all)
         return VolumeView(
             t.periods.map { it.toString() }.toTypedArray(),
             t.rows.map { it.tag }.toTypedArray(),
             t.rows.map { it.counts.toIntArray() }.toTypedArray(),
-            t.rows.map { fmtNum(range.number.of(it.counts)) }.toTypedArray(),
+            t.rows.map { fmtNum(range.number.of(if (all) it.totals else it.counts)) }.toTypedArray(),
             t.untagged.map { "${it.first} (${it.second})" }.toTypedArray(),
             range.describe(),
             range.number.describe(range.period, false),
+            t.rows.map { r -> IntArray(t.periods.size) { r.easy.getOrElse(it) { 0 } } }.toTypedArray(),
         )
     }
 

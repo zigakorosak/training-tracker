@@ -120,12 +120,15 @@ data class Settings(
     /** `nodeload`: keeps full dose and normal progression in a deload. */
     val noDeload: Boolean = false,
     /**
-     * `nocount` (log line, log date header or log preamble): sets the working weight but is not training:
-     * no volume, no best sets, never moves a program on (spec: Not counted).
+     * `nocount` (line, program heading, log date header or log preamble): training, but not hard sets; kept
+     * out of hard-set volume and shown under all sets (spec: Not counted). A heading's applies to every line
+     * below it that is not marked [count].
      */
     val noCount: Boolean = false,
-    /** `noask` (exercise line): the app ticks a set as planned without asking what was done. */
+    /** `noask` (line, program heading or log date header): the app ticks a set as planned without asking what was done. */
     val noAsk: Boolean = false,
+    /** `count` (exercise line): hard sets even under a `nocount` heading or log header. */
+    val count: Boolean = false,
 )
 
 data class ExerciseLine(

@@ -24,9 +24,9 @@ Open it with the dumbbell icon in the ribbon or the command **Open training view
 **History:**
 - Every exercise you have logged, with a search box.
 - Tap one for its sessions, best estimated 1RM and a chart (tap a point to read it).
-- `nocount` lines show as "Not counted".
+- A `nocount` line with a weight and no result shows as "Start here".
 
-**Volume:** working sets per muscle tag, a column per day, week or month. Choose the range (any number of days, weeks or months, or all), the end date (‹ › page through earlier ranges) and the last column: this period, the average per period or the total. The choice is kept, and the app offers the same.
+**Volume:** hard sets per muscle tag, a column per day, week or month; **All sets** adds the `nocount` sets as +N in a second colour. Choose the range (any number of days, weeks or months, or all), the end date (‹ › page through earlier ranges) and the last column: this period, the average per period or the total. The choice is kept, and the app offers the same.
 
 **Problems:** parse errors and warnings. Tap one to open the file at that line.
 

@@ -253,8 +253,8 @@ Modifiers take a short or long keyword, with or without a space.
 | Tempo | `t3010`, `t30X1`, `tempo 3010` | `X`/`x` = explosive |
 | Jump | `j2.5`, `jump2.5` | sticky: applies to all later lines of that exercise until changed |
 | Progression | `pdouble`, `pdouble(j1)`, `phold`/`p0`, `psaw`, `p2` | name = built-in or preamble progression; number = jumps per progression; lines without `@` never progress |
-| Not counted | `nocount` | on a line or program heading: training, but not hard sets (shown under All sets); on a log date header or preamble: not training; see Not counted |
-| No asking | `noask` | the app ticks a set as planned without asking what was done (lines not meant to progress: neck, grip, prehab); on an exercise line or a program `##`/`###` heading (every line below it); edit the set by hand if it differs |
+| Not counted | `nocount`, `count` | training, but not hard sets (shown under All sets); on a line, a program heading, a log date header or a log preamble (every line below it); `count` on a line overrides it; see Not counted |
+| No asking | `noask` | the app ticks a set as planned without asking what was done (lines not meant to progress: neck, grip, prehab); on an exercise line, a program `##`/`###` heading or a log date header (every line below it); edit the set by hand if it differs |
 | Comment | `// text` | works in program and log files |
 
 ## History and jumps
@@ -366,7 +366,7 @@ A. Back Squat @100 3x5
 - The parser reads every `.md` file in `logs/` and splits on headers.
 - `generated/` holds combined logs (see Combined log); the parser never reads it.
 
-Session header format: `# YYYY-MM-DD [session] [deload] [nocount] [mesoM.N] [setting tokens] [#tags]`. Only the date is required; a header without a session holds settings changes only.
+Session header format: `# YYYY-MM-DD [session] [deload] [nocount] [noask] [mesoM.N] [setting tokens] [#tags]`. Only the date is required; a header without a session holds settings changes only.
 
 ### Log line
 
@@ -414,29 +414,24 @@ B. Curl @ 3x10 j2.5 [@15 10,10,10]
 
 ### Not counted
 
-`nocount` means two things, by where it is written.
-
-**On a line (or a program heading): not hard sets.** Easy work such as prehab, planks, band work or warm-ups is training, but should not add to your hard-set volume. A `nocount` line:
+`nocount` marks easy work, such as prehab, planks, band work or warm-ups: it is training, but should not add to your hard-set volume. A `nocount` line:
 
 - is training like any line: it sets the working weight, counts for progression, makes best sets and moves the program on;
 - leaves the hard-set volume: its sets are kept apart and show only in the volume page's All sets view, in their own colour.
 
-On a program `###` session or `##` meso heading it marks every line below it. The app then writes `nocount` on each line of the log, not on the date header, so the session still counts.
+It means the same wherever it is written; written higher up, it applies to every line below it. `count` on a line keeps that line hard sets anyway, so a mostly easy day needs `nocount` once on its heading and `count` on the few lines that are real work.
 
-**On a log session: not training.** Sometimes a log needs exercises and weights that were not a training session: starting weights for a new program, what you know you can lift, or old training typed in from memory. Mark the session `nocount`. A session that is not counted:
+| Where | Form | Applies to |
+| --- | --- | --- |
+| Exercise line | `Plank 3x30s nocount` | that line |
+| Program heading | `### Home nocount` | every line of that session (`###`) or meso (`##`) |
+| Log date header | `# 2026-12-16 Home nocount` | every line of that session |
+| Log preamble | `nocount: true` | every session in the file |
+| Exercise line | `Gripper @70 4x10 count` | that line, even under a `nocount` heading or header |
 
-- does feed the next session: its weights are working weights, its results count for progression, and its lines carry tags, jumps and aliases like any line;
-- does not count as training: no sets in volume, no best set, estimated 1RM or PR, and the app's history lists it greyed as "Not counted";
-- never moves a program on: a not-counted session with a program session's name does not advance the rotation.
+The app writes a program heading's `nocount` (and `noask`) on the log's date header, so the log means the same without the program. Two sessions on one day are two blocks, each with its own header (see Logs), so a `nocount` header marks only its own session.
 
-| Where | Form | Applies to | Means |
-| --- | --- | --- | --- |
-| Exercise line | `Bench press @80 nocount` | that line | not hard sets |
-| Program heading | `### Home nocount` | every line below it | not hard sets |
-| Date header | `# 2026-01-04 nocount` | every line of that session | not training |
-| Log preamble | `nocount: true` | every session in the file | not training |
-
-A line without a result is shorthand for "start at this weight": `Bench press @80 nocount` makes the next `Bench press @` session start at 80 kg without going up. Give a result when you know what you did, and progression treats it like any session: `Bench press @80 3x8 nocount [@80 8,8,8]` with a double progression of 3x8 starts the next session one jump higher.
+A line without a result is shorthand for "start at this weight": `Bench press @80 nocount` makes the next `Bench press @` session start at 80 kg without going up. Give a result when you know what you did, and progression treats it like any session: `Bench press @80 3x8 nocount [@80 8,8,8]` with a double progression of 3x8 starts the next session one jump higher. A session moves a program on only when its header names one of the program's sessions, so a header with only a date (`# 2026-01-04`) feeds weights without moving anything.
 
 A starting-weights file, written by hand:
 
@@ -458,9 +453,10 @@ Lateral raise @8 #side-delts
 
 - Put it in `logs/` under any name (`logs/2026-01-04-start.md`). The date only orders it: date it before the first session it should feed.
 - Working weights come from kg loads; a bodyweight line (`Pull-up @bw+10`) is kept in history but does not set a weight for `Pull-up @`.
-- Add `#tags` if the exercise is not in any program yet; they stay with the exercise (see Tags) without adding volume.
-- Not the same as `ignore: true`: an ignored file is never read at all (no weights, no history), while a not-counted one still sets the starting point.
-- A line with no result and `nocount` (`Bench press @80 nocount`) is "start here" in any file, not only in a not-counted session.
+- `nocount: true` makes every line `nocount`: lines without a result are "start here", and lines with one are history that adds no hard sets.
+- Add `#tags` if the exercise is not in any program yet; they stay with the exercise (see Tags).
+- Leave the session name off the header, so no program moves on.
+- Not the same as `ignore: true`: an ignored file is never read at all (no weights, no history), while this one sets the starting point.
 
 ### Combined log
 
@@ -497,7 +493,7 @@ A. Back squat @ 3x5-8 r3min #quads #glutes [@110 6,6,6]
 - A session belongs to a program when its name is a session of that program and at least one of its exercises is in it. If several programs match, the one sharing the most exercises wins.
 - Sessions that match no program file are grouped by session name (for example `legacy`).
 - A new stretch starts when the program changes or after a gap of more than 28 days.
-- Settings-only blocks and `nocount` sessions neither start nor break a stretch.
+- Settings-only blocks and sessions without a name neither start nor break a stretch.
 
 ## Settings changes
 

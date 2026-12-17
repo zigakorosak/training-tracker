@@ -44,7 +44,8 @@ internal fun isTokenStart(word: String, next: String?, place: Place): Boolean {
     if (w.startsWith("@") || w.startsWith("#")) return true
     if (w == "nodeload" && place != Place.SESSION) return true
     if (w == "nocount") return true
-    if (w == "noask" && place != Place.SESSION) return true
+    if (w == "noask") return true
+    if (w == "count" && (place == Place.LINE || place == Place.ALTERNATIVE)) return true
     if (setStart.containsMatchIn(w) || inheritedSetStart.containsMatchIn(w)) return true
     if (modifierStart.containsMatchIn(w)) return true
     if (w in longForms && next != null && longFormValue(w, next)) return true
@@ -112,7 +113,8 @@ internal fun readTokens(words: List<String>, place: Place, line: Int, r: Reporte
             w == "all" -> s = s.copy(everyAll = true)
             w == "nodeload" && place != Place.SESSION -> s = s.copy(noDeload = true)
             w == "nocount" -> s = s.copy(noCount = true)
-            w == "noask" && place != Place.SESSION -> s = s.copy(noAsk = true)
+            w == "noask" -> s = s.copy(noAsk = true)
+            w == "count" && (place == Place.LINE || place == Place.ALTERNATIVE) -> s = s.copy(count = true)
             Regex("""^p([a-z]\w*|\d+)(\(.*\))?(\.\d+)?$""").matches(w) -> s = s.copy(progression = w.substring(1))
             place == Place.SESSION && w == "deload" -> run.deload = true
             place == Place.SESSION && Regex("""^meso\d+\.\d+$""").matches(w) -> {
@@ -311,6 +313,16 @@ private fun parseAlternative(text: String, line: Int, r: Reporter): ExerciseLine
     return ExerciseLine(line, text, null, name, emptyList(), run.load, run.sets, run.settings, run.tags.toList(), null, null)
 }
 
+/**
+ * `nocount` and `noask` from a heading or log header, put on a line and its alternatives. A line marked
+ * `count` stays hard sets (spec: Not counted).
+ */
+fun inheritHead(ex: ExerciseLine, noCount: Boolean, noAsk: Boolean): ExerciseLine {
+    if (!noCount && !noAsk) return ex
+    fun apply(s: Settings) = s.copy(noCount = (s.noCount || noCount) && !s.count, noAsk = s.noAsk || noAsk)
+    return ex.copy(settings = apply(ex.settings), alternatives = ex.alternatives.map { it.copy(settings = apply(it.settings)) })
+}
+
 /** Fields set in [a] win over [b]. */
 fun mergeSettings(a: Settings, b: Settings) = Settings(
     rest = a.rest ?: b.rest,
@@ -325,6 +337,7 @@ fun mergeSettings(a: Settings, b: Settings) = Settings(
     noDeload = a.noDeload || b.noDeload,
     noCount = a.noCount || b.noCount,
     noAsk = a.noAsk || b.noAsk,
+    count = a.count || b.count,
 )
 
 private val reMarks = Regex("""^[ox]+$""")

@@ -60,6 +60,9 @@ data class NextSession(
     val deloadProfile: DeloadProfile,
     val lines: List<PrescribedLine>,
     val notes: List<String>,
+    /** `nocount` / `noask` on the session or meso heading: written on the log header. */
+    val noCount: Boolean = false,
+    val noAsk: Boolean = false,
 )
 
 /**
@@ -226,7 +229,7 @@ class Resolver(val ws: Workspace, val program: Program) {
         val notes = mutableListOf<String>()
         if (program.mesos.isEmpty()) return Position(1, 1, "") to listOf("program has no sessions")
         val names = program.mesos.flatMap { m -> rotation(m) }.map { it.lowercase() }.toSet()
-        val last = ws.sessions.lastOrNull { it.date <= before && !it.settings.noCount && it.name?.lowercase() in names && trained(it) }
+        val last = ws.sessions.lastOrNull { it.date <= before && it.name?.lowercase() in names && trained(it) }
         if (last == null) {
             val first = rotation(program.mesos[0]).firstOrNull() ?: ""
             notes += "no logged session from this program yet: starting at the beginning"
@@ -278,16 +281,11 @@ class Resolver(val ws: Workspace, val program: Program) {
         if (isDeload) notes += "deload: $deloadProfile"
         else if (deload != false && pos.micro in meso.deloads) notes += "deload week, but this session is marked nodeload"
         val ctx = Ctx(date, pos, meso, session, logged, bw, sessionRest, sessionProg, isDeload)
-        // `nocount` and `noask` on the session or meso heading apply to every line below it
+        // `nocount` and `noask` on the session or meso heading apply to every line below it; the log header records them
         val headNoCount = session.settings.noCount || meso.settings.noCount
         val headNoAsk = session.settings.noAsk || meso.settings.noAsk
-        val lines = session.exercises.map { ex ->
-            val e = if ((headNoCount && !ex.settings.noCount) || (headNoAsk && !ex.settings.noAsk))
-                ex.copy(settings = ex.settings.copy(noCount = ex.settings.noCount || headNoCount, noAsk = ex.settings.noAsk || headNoAsk))
-            else ex
-            resolveLine(e, ctx)
-        }
-        return NextSession(program, pos, date, sessionRest, sessionProg, bw, bwLog == null && bwPre != null && lines.any { it.source.load is Load.Bodyweight }, recordsPosition, isDeload, deloadProfile, lines, notes)
+        val lines = session.exercises.map { ex -> resolveLine(inheritHead(ex, headNoCount, headNoAsk), ctx) }
+        return NextSession(program, pos, date, sessionRest, sessionProg, bw, bwLog == null && bwPre != null && lines.any { it.source.load is Load.Bodyweight }, recordsPosition, isDeload, deloadProfile, lines, notes, headNoCount, headNoAsk)
     }
 
     private class Ctx(

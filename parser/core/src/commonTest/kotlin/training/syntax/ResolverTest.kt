@@ -348,34 +348,41 @@ class ResolverTest {
         assertEquals("sq", ws.canonical("sq"))
     }
 
-    @Test fun nocountSetsWeightsButNotVolumeOrPosition() {
+    @Test fun nocountIsTrainingButNotHardSets() {
         val p = "---\nrotation: [A, B]\njump: 2.5\n---\n### A\nA. Bench @ 3x8 #chest\n### B\nA. Squat @ 3x5 #quads"
-        val seed = "---\nnocount: true\n---\n# 2026-01-04 A\nA. Bench @80\n\nA. Squat @100 3x5 [@100 5,5,5]"
-        val log = "# 2026-01-06\nCurl @20 3x10 nocount #biceps [@20 10,10,10]\n\nRow @60 3x10 #back [@60 10,10,10]"
+        // a file-wide nocount with no session name: starting weights, and the program stays at A
+        val seed = "---\nnocount: true\n---\n# 2026-01-04\nA. Bench @80\n\nA. Squat @100 3x5 [@100 5,5,5]"
+        val log = "# 2026-01-06 nocount\nCurl @20 3x10 #biceps [@20 10,10,10]\n\nRow @60 3x10 count #back [@60 10,10,10]"
         val ws = Workspace.load(mapOf("programs/p.md" to p, "logs/seed.md" to seed, "logs/l.md" to log))
         assertEquals(emptyList(), ws.diagnostics)
         val n = Resolver(ws, ws.programs.single()).next(Day.parse("2026-02-01")!!)
-        assertEquals("A", n.position.session, "a nocount session never moves the program on")
+        assertEquals("A", n.position.session, "a session with no name never moves the program on")
         assertEquals(80.0, n.line("Bench").load.kg(), "nocount @80 = start at 80")
-        assertEquals(listOf(mapOf("back" to 3)), weeklyVolume(ws).map { it.sets })
-        assertEquals(listOf(mapOf("biceps" to 3)), weeklyVolume(ws).map { it.easy }, "a nocount line is kept apart, not dropped")
+        val week = weeklyVolume(ws).last()
+        assertEquals(mapOf("back" to 3), week.sets, "count on a line wins over the header's nocount")
+        assertEquals(mapOf("biceps" to 3), week.easy, "the header's nocount goes on each line")
         assertNotNull(history(ws, "Curl").single().best, "a nocount line is still training")
         val squat = history(ws, "Squat").single()
-        assertFalse(squat.counted)
-        assertNull(squat.best)
+        assertTrue(squat.counted)
+        assertNotNull(squat.best, "a done line in a nocount session is training")
+        val bench = history(ws, "Bench").single()
+        assertFalse(bench.counted, "a line with no result is start here")
+        assertNull(bench.best)
         assertEquals(listOf("Row", "Curl", "Squat", "Bench"), loggedExercises(ws).map { it.first })
     }
 
-    @Test fun nocountOnProgramHeadingGoesOnEachLine() {
-        val p = "---\nrotation: [A, B]\n---\n### A nocount noask\nA. Plank 2x30s #abs\n### B\nA. Squat @100 3x5 #quads"
+    @Test fun nocountOnProgramHeadingGoesOnTheLogHeader() {
+        val p = "---\nrotation: [A, B]\n---\n### A nocount noask\nA. Plank 2x30s #abs\n\nB. Squat @100 3x5 count #quads\n### B\nA. Squat @100 3x5 #quads"
         val ws = Workspace.load(mapOf("programs/p.md" to p))
         assertEquals(emptyList(), ws.diagnostics)
         val n = Resolver(ws, ws.programs.single()).next(Day.parse("2026-01-05")!!)
-        val plank = n.lines.single()
+        val (plank, squat) = n.lines
         assertTrue(plank.source.settings.noCount && plank.source.settings.noAsk)
-        val text = renderSession(n, listOf(Result(null, emptyList(), listOf(SetResult.Timed(30.0)), emptyList(), false, null, emptyList(), null)))
-        assertContains(text, "A. Plank 2x30s #abs nocount noask [30s]")
-        assertFalse(text.lines().first().contains("nocount"), "the header stays a normal session")
+        assertFalse(squat.source.settings.noCount)
+        val done = Result(null, emptyList(), listOf(SetResult.Timed(30.0)), emptyList(), false, null, emptyList(), null)
+        val text = renderSession(n, listOf(done, null))
+        assertContains(text, "A. Plank 2x30s #abs [30s]")
+        assertTrue(text.lines().first().endsWith(" nocount noask") || text.lines().first().contains(" nocount noask "), text.lines().first())
         // the session counts: the program moves on, and the sets are kept apart from hard sets
         val ws2 = Workspace.load(mapOf("programs/p.md" to p, "logs/l.md" to text))
         assertEquals(emptyList(), ws2.diagnostics)

@@ -27,11 +27,11 @@ interface Settings {
   body: { metric: string, months: number }
 }
 
-interface VolumeSettings { period: string, length: number, unit: string, number: string }
+interface VolumeSettings { period: string, length: number, unit: string, number: string, all: boolean }
 
 interface Draft { name: string, load: string, values: string[] }
 
-const DEFAULTS: Settings = { folder: '', program: '', form: true, drafts: {}, volume: { period: 'week', length: 8, unit: 'week', number: 'latest' }, body: { metric: 'bw', months: 3 } }
+const DEFAULTS: Settings = { folder: '', program: '', form: true, drafts: {}, volume: { period: 'week', length: 8, unit: 'week', number: 'latest', all: false }, body: { metric: 'bw', months: 3 } }
 
 type Tab = 'next' | 'log' | 'history' | 'volume' | 'body' | 'problems'
 
@@ -514,7 +514,7 @@ class TrainingView extends ItemView {
   private renderVolume(el: HTMLElement, d: TrainingData) {
     const vs = this.plugin.settings.volume
     const today = this.plugin.today()
-    const get = (end: string) => d.volume(end, vs.period, vs.length, vs.unit, vs.number)
+    const get = (end: string) => d.volume(end, vs.period, vs.length, vs.unit, vs.number, vs.all)
     if (!this.volumeEnd) {
       // the range ends today; with nothing logged in it, at the end of the last week with sets
       const last = d.lastVolumeWeek()
@@ -525,7 +525,7 @@ class TrainingView extends ItemView {
     const save = async () => { await this.plugin.saveSettings(); this.render() }
 
     const head = el.createDiv('training-line-top')
-    head.createDiv({ text: 'Working sets per muscle', cls: 'training-name training-grow' })
+    head.createDiv({ text: vs.all ? 'All sets per muscle' : 'Hard sets per muscle', cls: 'training-name training-grow' })
     if (vs.length > 0) {
       const shift = (n: number) => {
         const e = d.shiftVolumeEnd(end, vs.length, vs.unit, n)
@@ -577,10 +577,12 @@ class TrainingView extends ItemView {
     }
     const one = vs.period
     select('Number', [['latest', `This ${one}`], ['average', 'Average'], ['total', 'Total']], vs.number, (x) => { vs.number = x; save() })
+    select('Sets', [['hard', 'Hard sets'], ['all', 'All sets']], vs.all ? 'all' : 'hard', (x) => { vs.all = x === 'all'; save() })
 
     el.createDiv({
       text: vs.number === 'latest' ? `Highlighted: ${end >= today ? `this ${one}` : `the last ${one} of the range`}.`
-        : `The last column is the ${vs.number === 'average' ? `average per ${one}` : 'total of the range'}.`,
+        : `The last column is the ${vs.number === 'average' ? `average per ${one}` : 'total of the range'}.`
+      + (vs.all ? ' Sets of nocount lines show as +N.' : ''),
       cls: 'training-muted training-small',
     })
     if (v.tags.length === 0) {
@@ -603,7 +605,10 @@ class TrainingView extends ItemView {
         const tr = table.createEl('tr')
         tr.createEl('td', { text: tag, cls: 'training-tag' })
         Array.from(v.counts[i]).forEach((n, j) => {
-          tr.createEl('td', { text: n ? String(n) : '·', cls: j === v.periods.length - 1 && vs.number === 'latest' ? 'training-current' : n ? '' : 'training-muted' })
+          const e = vs.all ? v.easy[i][j] : 0
+          const td = tr.createEl('td', { text: n || !e ? (n ? String(n) : '·') : '', cls: j === v.periods.length - 1 && vs.number === 'latest' ? 'training-current' : n || e ? '' : 'training-muted' })
+          // nocount sets: after the hard sets, in the accent colour
+          if (e) td.createSpan({ text: (n ? ' ' : '') + `+${e}`, cls: 'training-easy' })
         })
         if (vs.number !== 'latest') tr.createEl('td', { text: v.numbers[i], cls: 'training-current' })
       })

@@ -64,8 +64,8 @@ private fun finishBlock(entries: List<Entry>, r: Reporter): List<Entry> {
 }
 
 /**
- * A log may start with a preamble like a program's. `nocount: true` marks every session in the file as
- * not counted (starting weights, old training typed in from memory); `ignore: true` skips the file.
+ * A log may start with a preamble like a program's. `nocount: true` marks every session in the file
+ * `nocount` (training, not hard sets); `ignore: true` skips the file.
  */
 private fun logPreamble(all: List<String>, r: Reporter): Pair<Int, Boolean> {
     if (all.firstOrNull()?.trim() != "---") return 0 to false
@@ -86,7 +86,11 @@ fun parseLog(text: String, file: String): Parsed<List<Session>> {
     fun close() {
         header?.let { h ->
             val settings = if (fileNoCount) h.settings.copy(noCount = true) else h.settings
-            sessions += h.copy(settings = settings, entries = finishBlock(entries.toList(), r))
+            // the header's nocount and noask belong to every line of the session
+            val block = finishBlock(entries.toList(), r).map { e ->
+                if (e is Entry.Exercise) Entry.Exercise(inheritHead(e.ex, settings.noCount, settings.noAsk)) else e
+            }
+            sessions += h.copy(settings = settings, entries = block)
         }
         entries.clear()
     }

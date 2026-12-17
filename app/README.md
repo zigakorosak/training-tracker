@@ -83,7 +83,7 @@ Four tabs; swipe or tap.
 
 - **Exercises:** every exercise you have logged, most recent first, with a search box.
   - Tap one for its sessions, best estimated 1RM, heaviest set and a chart of estimated 1RM per session (tap a point to read it).
-  - Lines marked `nocount` show greyed as "Not counted" and never count as a best.
+  - A `nocount` line with a weight and no result ("start here") shows greyed as "Start here" and never counts as a best.
 - **Volume:** hard sets per muscle tag, one bar per period. **All sets** adds the `nocount` sets, stacked on each bar in a second colour. Tap the heading to choose:
   - bars per day, week or month;
   - the range: 7 days, 4 or 8 weeks, 3 or 6 months, a year, all of it, or any number of days, weeks or months;

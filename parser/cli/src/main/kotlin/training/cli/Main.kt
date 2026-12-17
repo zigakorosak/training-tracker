@@ -98,7 +98,7 @@ private fun printNext(ws: Workspace, args: List<String>) {
             p.stepPosition?.let { add("step $it") }
         }.joinToString(", ")
         println("$group${p.name}  $sets  $load".trimEnd())
-        println("    $extra" + (p.last?.let { "; last ${it.date}: ${it.line.result?.let(::renderResult) ?: ""}" + if (it.counted) "" else " (not counted)" } ?: ""))
+        println("    $extra" + (p.last?.let { "; last ${it.date}: ${it.line.result?.let(::renderResult) ?: ""}" + if (it.counted) "" else " (start here)" } ?: ""))
         if (p.alternatives.isNotEmpty()) println("    or: " + p.alternatives.joinToString(" | ") { a -> a.name + ((a.load as? ResolvedLoad.Value)?.let { " @" + fmtNum(it.kg.first()) } ?: "") })
         p.notes.forEach { println("    note: $it") }
     }
@@ -142,7 +142,7 @@ private fun printHistory(ws: Workspace, name: String) {
     if (rows.isEmpty()) { println("no logged sessions for ${ws.canonical(name)}"); return }
     println("${ws.canonical(name)}: ${rows.size} sessions")
     for (r in rows) {
-        val best = r.best?.let { "${fmt(it.load)} x ${it.reps}".padEnd(12) + "e1RM ${fmt(it.e1rm)}" } ?: if (r.counted) "" else "not counted"
+        val best = r.best?.let { "${fmt(it.load)} x ${it.reps}".padEnd(12) + "e1RM ${fmt(it.e1rm)}" } ?: if (r.counted) "" else "start here"
         val logged = r.line.result?.let { renderResult(it) } ?: ""
         println("${r.date}  ${best.padEnd(24)}  $logged")
     }
