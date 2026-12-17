@@ -1020,9 +1020,9 @@ private fun FocusPage(vm: SessionViewModel, s: Screen.Session, tick: (Int, Int) 
                 "Set ${next.set + 1} of ${s.lines[next.line].sets.size}  ·  ${stepText(s, next)}",
                 style = MaterialTheme.typography.bodyMedium, color = muted,
             )
-            // straight sets: also say which exercise follows them
+            // straight sets: also say which exercise follows them (in a superset, NEXT already names the partner)
             val nextOther = steps.firstOrNull { st -> bs.first { st.line in it } != block }
-            if (bs.first { next.line in it } == block && nextOther != null) {
+            if (block.count() == 1 && bs.first { next.line in it } == block && nextOther != null) {
                 Text(
                     "After that: ${s.next.lines[nextOther.line].name}",
                     style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.padding(top = 10.dp),
