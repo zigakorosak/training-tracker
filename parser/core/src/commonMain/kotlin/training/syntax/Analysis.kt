@@ -38,14 +38,7 @@ fun weeklyVolume(ws: Workspace): List<WeekVolume> = volume(ws) { it.weekStart() 
  * in the logs fall back to the tags of the same exercise in a program file. `#none` = counts nowhere.
  */
 fun volume(ws: Workspace, period: (Day) -> Day): List<WeekVolume> {
-    val programTags = mutableMapOf<String, List<String>>()
-    for (p in ws.programs) for (m in p.mesos) for (s in m.sessions) for (ex in s.exercises) {
-        if (ex.tags.isNotEmpty()) {
-            val tags = ex.tags.filter { it != "none" }
-            programTags[ws.key(ex.name)] = tags
-            for (a in ex.alternatives) programTags.getOrPut(ws.key(a.name)) { a.tags.filter { it != "none" } }
-        }
-    }
+    val programTags = programTags(ws)
     val sticky = mutableMapOf<String, List<String>>()
     class Acc { val sets = mutableMapOf<String, Int>(); val untagged = mutableMapOf<String, Int>(); val easy = mutableMapOf<String, Int>(); val easyUntagged = mutableMapOf<String, Int>() }
     val weeks = mutableMapOf<Long, Acc>()
@@ -135,6 +128,18 @@ fun loggedExercises(ws: Workspace): List<Pair<String, Day>> {
         last[name.lowercase()] = name to s.date
     }
     return last.values.reversed().sortedByDescending { it.second.epochDay }
+}
+
+/** Tags of each exercise (key) as written in program files; the last program line with tags wins. */
+internal fun programTags(ws: Workspace): Map<String, List<String>> {
+    val out = mutableMapOf<String, List<String>>()
+    for (p in ws.programs) for (m in p.mesos) for (s in m.sessions) for (ex in s.exercises) {
+        if (ex.tags.isNotEmpty()) {
+            out[ws.key(ex.name)] = ex.tags.filter { it != "none" }
+            for (a in ex.alternatives) out.getOrPut(ws.key(a.name)) { a.tags.filter { it != "none" } }
+        }
+    }
+    return out
 }
 
 /** Absolute load for each logged set; bodyweight loads use the body log. */

@@ -12,6 +12,7 @@ training/
   logs/          one file per day: its sessions and settings blocks; the source of truth
   body/          body measurements, one file per year (bw-2026.md)
   generated/     combined logs, made on request; never read
+  exercises/     one note per exercise, made on request; never read
 ```
 
 A folder named `ignore` anywhere inside (`logs/ignore/`, `programs/ignore/old/`) is never read: a place for old programs, drafts and logs kept out of history. A single program or log file can also be switched off with `ignore: true` in its preamble.
@@ -27,7 +28,7 @@ A folder named `ignore` anywhere inside (`logs/ignore/`, `programs/ignore/old/`)
 - [History and jumps](#history-and-jumps)
 - [Progression](#progression)
 - [Program structure](#program-structure): heading tokens, waves
-- [Logs](#logs): log line, resolved settings, not counted, combined log
+- [Logs](#logs): log line, resolved settings, not counted, combined log, exercise notes
 - [Settings changes](#settings-changes)
 - [Tags](#tags)
 - [Body measurements log](#body-measurements-log)
@@ -364,7 +365,7 @@ A. Back Squat @100 3x5
 ```
 
 - The parser reads every `.md` file in `logs/` and splits on headers.
-- `generated/` holds combined logs (see Combined log); the parser never reads it.
+- `generated/` holds combined logs (see Combined log) and `exercises/` holds exercise notes (see Exercise notes); the parser never reads either.
 
 Session header format: `# YYYY-MM-DD [session] [deload] [nocount] [noask] [mesoM.N] [setting tokens] [#tags]`. Only the date is required; a header without a session holds settings changes only.
 
@@ -466,6 +467,16 @@ A combined log puts every session between two dates into one file, to read a who
 - Nothing reads `generated/`, so a combined log never counts twice. Edit the files in `logs/`, not the combined log.
 - Sessions are copied as written, oldest first. A file-wide `nocount: true` is added to each of its session headers, so the copy still means the same.
 - On top is the state at the end of the range: the number of sessions, the next session of each program used, maxes and jumps in force, and the last weight and reps of every exercise in the range.
+
+### Exercise notes
+
+Exercise notes are one file per exercise, `exercises/Name.md`, with what is in force for it now and everything logged for it. The command line tool makes them (`trening exercises --write`); making them again brings every note up to the latest log.
+
+- **Properties** (the preamble) hold the current state, so Obsidian can sort and filter them: `program`, `session`, `next`, `jump`, `max`, `tm`, `tags`, `aliases`, `last`, `best_e1rm` and the number of `sessions`. A key with nothing to say is left out.
+- **Now** shows the program line as written, the next load and sets with the reason (`+2.5 from 100`), rest and progression, the jump, max, tags, the last result and the best set.
+- **History** is a table of every logged session, newest first: what was done, the best set and its estimated 1RM.
+- Every exercise with a logged line gets a note, and so does every exercise of the current program: the program of the last trained session, or `--program NAME`.
+- Nothing reads `exercises/`, so editing a note changes nothing. A note carries `generated: trening exercises` in its preamble: only such files are replaced or, once the exercise is gone, removed. Any other file in the folder is left alone.
 
 ```
 // generated on 2026-12-13 from logs/ -- edits here are lost when it is made again

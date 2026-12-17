@@ -45,6 +45,7 @@ programs/    your programs, written by hand; the tools only read them
 logs/        one file per session (the app and the plugin write these)
 body/        bodyweight and other measurements, one file per year: bw-2026.md
 generated/   combined logs made on request; never read back
+exercises/   one note per exercise made on request; never read back
 ```
 
 Put the folder somewhere that syncs between your phone and computer, then point the app or plugin at it. A folder named `ignore` anywhere inside is skipped, which is a good place for old programs and drafts.

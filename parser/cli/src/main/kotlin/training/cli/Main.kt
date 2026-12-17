@@ -24,6 +24,11 @@ commands:
       --to YYYY-MM-DD   last day (default: last logged day)
       --run N           the range of run N from `runs`
       --write           write it to generated/log-FROM-to-TO.md instead of printing it
+  exercises [options]   one note per exercise: what is in force now (program line, next load, jump, max, tags)
+                        and its history; lists them unless --write
+      --program NAME    program for the "Now" part (default: the one last trained)
+      --write           write them to exercises/Name.md, replacing the notes made before
+      --show NAME       print the note of one exercise
 """
 
 fun readDir(dir: File): Map<String, String> = buildMap {
@@ -58,6 +63,7 @@ fun main(argv: Array<String>) {
             println("${i + 1}. ${r.label}: ${r.from} to ${r.to}, ${r.sessions} session${if (r.sessions == 1) "" else "s"}" + if (r.program == null) " (no program file)" else "")
         }
         "combined" -> combined(dir, ws, files, args.drop(1))
+        "exercises" -> exercises(dir, ws, args.drop(1))
         else -> { System.err.print(USAGE); exitProcess(2) }
     }
 }
@@ -165,4 +171,30 @@ private fun combined(dir: File, ws: Workspace, files: Map<String, String>, args:
         f.writeText(text)
         println("wrote ${f.path}")
     } else print(text)
+}
+
+private fun exercises(dir: File, ws: Workspace, args: List<String>) {
+    val program = opt(args, "--program")?.let { pickProgram(ws, it) ?: run { System.err.println("no program ${opt(args, "--program")}"); exitProcess(2) } }
+    val today = java.time.LocalDate.now().let { Day(it.year, it.monthValue, it.dayOfMonth) }
+    val notes = exerciseNotes(ws, today, program)
+    opt(args, "--show")?.let { want ->
+        val path = "$EXERCISES_FOLDER/" + exerciseFileName(ws.canonical(want))
+        print(notes.entries.firstOrNull { it.key.equals(path, ignoreCase = true) }?.value ?: run { System.err.println("no note for $want"); exitProcess(1) })
+        return
+    }
+    if ("--write" !in args) { notes.keys.forEach { println(it) }; println("${notes.size} exercises; add --write to write them"); return }
+    val folder = dir.resolve(EXERCISES_FOLDER)
+    folder.mkdirs()
+    var removed = 0
+    // only notes this command wrote are replaced or removed; any other file in the folder is left alone
+    folder.listFiles { f -> f.isFile && f.name.endsWith(".md") }?.forEach { f ->
+        if ("$EXERCISES_FOLDER/${f.name}" !in notes && isExerciseNote(f.readText())) { f.delete(); removed++ }
+    }
+    var skipped = 0
+    for ((path, text) in notes) {
+        val f = dir.resolve(path)
+        if (f.exists() && !isExerciseNote(f.readText())) { System.err.println("kept ${f.path}: not a generated note"); skipped++; continue }
+        if (!f.exists() || f.readText() != text) f.writeText(text)
+    }
+    println("wrote ${notes.size - skipped} notes to ${folder.path}" + (if (removed > 0) ", removed $removed old" else ""))
 }
