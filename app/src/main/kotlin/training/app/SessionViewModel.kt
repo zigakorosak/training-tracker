@@ -530,6 +530,25 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         return fullHit(p.source.copy(sets = p.sets, result = r), p.sets)
     }
 
+    /**
+     * Skips the next session of [card]'s program without training: writes a header with no exercise
+     * lines (spec: a header with no exercise lines marks that session as done), so the program moves
+     * on and no weights change.
+     */
+    fun skipSession(card: ProgramCard) {
+        val folder = prefs.folder ?: return
+        val date = today()
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching { DataFolder(File(folder)).writeLog(date, "# $date ${card.session} #skipped") }
+            }
+            saved.onSuccess {
+                BaseWidget.refreshAll(getApplication())
+                home(message = "Skipped ${card.session}")
+            }.onFailure { home(message = "Could not save: ${it.message}") }
+        }
+    }
+
     fun finish() {
         val s = _screen.value as? Screen.Session ?: return
         val folder = prefs.folder ?: return

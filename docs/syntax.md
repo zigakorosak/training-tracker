@@ -387,7 +387,7 @@ D. Back Squat @ 3x10 [Leg Press @140 10,10,9]
 - Counts follow program rules: one value = all sets, N values = one per set; unentered values are left out.
 - `-` marks a planned set that was not done: `[@100 5,-,-]` is one set of 5 out of three (a single `5` would mean all three).
 - A line is done when at least one set has a value. A bracket with only a load (`[@100]`, as a new log is written for you to fill in) or only sets not done (`[@100 -,-,-]`) is a plan or a skipped line: it adds no history, no volume and no working weight.
-- A session counts, and moves the program on, when at least one of its lines is done. A log that was created and never filled in is still a plan, so the same session stays next. A header with no exercise lines (`# 2026-12-07 B`) marks that session as done.
+- A session counts, and moves the program on, when at least one of its lines is done. A log that was created and never filled in is still a plan, so the same session stays next. A header with no exercise lines (`# 2026-12-07 B`) marks that session as done. The app's **Skip session** writes one, tagged: `# 2026-12-07 B #skipped`; weights stay where they were.
 - Make/miss is per rep: `o` made, `x` missed; complexes in complex order.
 - Rest-pause sets log as activation + mini-sets: `[@50 10+5+3+1]`.
 - Loads are stored resolved (kg), so later max changes never alter history.

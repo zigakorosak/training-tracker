@@ -358,6 +358,7 @@ private fun HomeScreen(vm: SessionViewModel, s: Screen.Home) {
                         onSelect = { vm.selectProgram(it) },
                         onContinue = { f -> vm.openProgram(f) },
                         onMaxes = { vm.openMaxes(s.selected) },
+                        onSkip = { vm.skipSession(s.program) },
                     ) { vm.openProgram(s.program.file) }
                 }
                 item(key = "tiles") {
@@ -413,9 +414,19 @@ private fun Tile(label: String, value: String, sub: String, modifier: Modifier =
 @Composable
 private fun ProgramItem(
     c: ProgramCard, all: List<ProgramCard>,
-    onSelect: (String) -> Unit, onContinue: (String) -> Unit, onMaxes: () -> Unit, onOpen: () -> Unit,
+    onSelect: (String) -> Unit, onContinue: (String) -> Unit, onMaxes: () -> Unit, onSkip: () -> Unit, onOpen: () -> Unit,
 ) {
     var picking by remember { mutableStateOf(false) }
+    var confirmSkip by remember { mutableStateOf(false) }
+    if (confirmSkip) {
+        AlertDialog(
+            onDismissRequest = { confirmSkip = false },
+            title = { Text("Skip ${c.session}?") },
+            text = { Text("Today's log gets only the header, marked #skipped. The program moves to the next session and no weights change.") },
+            confirmButton = { Button(onClick = { confirmSkip = false; onSkip() }) { Text("Skip") } },
+            dismissButton = { TextButton(onClick = { confirmSkip = false }) { Text("Cancel") } },
+        )
+    }
     Card(
         onClick = onOpen,
         shape = RoundedCornerShape(24.dp),
@@ -482,6 +493,8 @@ private fun ProgramItem(
                 OutlinedButton(onClick = { onContinue(file) }, modifier = Modifier.fillMaxWidth(), border = BorderStroke(hairline, MaterialTheme.colorScheme.outline)) { Text("Continue with $name") }
             }
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
+                // a session in progress is resumed or finished, not skipped
+                if (!c.inProgress && c.continueWith == null) SmallAction("Skip session") { confirmSkip = true }
                 SmallAction("Maxes", onMaxes)
             }
         }
