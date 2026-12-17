@@ -29,9 +29,6 @@ trening --dir DIR COMMAND
 | `combined --from DATE --to DATE` | only that range |
 | `combined --run N` | the range of run N from `runs` |
 | `combined --write` | write it to `generated/log-FROM-to-TO.md` instead of printing it |
-| `exercises` | list the exercise notes it would make |
-| `exercises --show NAME` | print the note of one exercise |
-| `exercises --write` | write one note per exercise to `exercises/Name.md`, replacing the ones made before |
 
 Try it on the example folder:
 
@@ -62,7 +59,6 @@ core/src/commonMain/kotlin/training/syntax/
   LogWriter.kt    a finished session to log text
   Analysis.kt     sets done, weekly volume, history and estimated 1RM
   Combined.kt     program runs and the combined log
-  Exercises.kt    exercise notes: one generated file per exercise with its state and history
   State.kt        maxes in force, bodyweight lines, settings blocks, end of a wave, the next program
   LogForm.kt      log lines as form fields, and fields back into the [ ] (Obsidian fill-in form)
   Day.kt          dates without a library
