@@ -168,7 +168,11 @@ class Prefs(context: Context) {
     fun widgetOpacity(id: Int) = sp.getInt("widget_${id}_alpha", 100)
     fun setWidget(id: Int, background: Boolean, opacity: Int) =
         sp.edit().putBoolean("widget_${id}_bg", background).putInt("widget_${id}_alpha", opacity).apply()
-    fun forgetWidget(id: Int) = sp.edit().remove("widget_${id}_bg").remove("widget_${id}_alpha").apply()
+    /** Body measurements a Bodyweight or Overview widget draws, up to three; bodyweight by default. */
+    fun widgetBody(id: Int): List<String> =
+        sp.getString("widget_${id}_body", null)?.split(',')?.filter { it.isNotBlank() }?.ifEmpty { null } ?: listOf("bw")
+    fun setWidgetBody(id: Int, names: List<String>) = sp.edit().putString("widget_${id}_body", names.joinToString(",")).apply()
+    fun forgetWidget(id: Int) = sp.edit().remove("widget_${id}_bg").remove("widget_${id}_alpha").remove("widget_${id}_body").apply()
 
     /** The session being logged, as log text, so a killed app can pick it up again. */
     var draft: String?

@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -38,8 +40,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import training.app.SessionViewModel
@@ -119,13 +123,14 @@ internal fun BodyPage(vm: SessionViewModel, ws: Workspace) {
             val last = series.points.last()
             Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Stat("Latest", withUnit(last.second, series.unit), last.first.short(), Modifier.weight(1f))
+                val week = series.points.filter { it.first.epochDay > last.first.epochDay - 7 }
+                Stat(
+                    "7-day avg", withUnit(week.sumOf { it.second } / week.size, series.unit),
+                    if (week.size == 1) "1 entry" else "${week.size} entries", Modifier.weight(1f),
+                )
                 Stat(
                     "Change", if (pts.size >= 2) signed(pts.last().second - pts.first().second) else "–",
                     if (pts.size >= 2) "since ${pts.first().first.short()}" else null, Modifier.weight(1f),
-                )
-                Stat(
-                    "Low – high", if (pts.isEmpty()) "–" else "${fmtNum(round2(pts.minOf { it.second }))}–${fmtNum(round2(pts.maxOf { it.second }))}",
-                    if (pts.isEmpty()) null else "${pts.size} entries", Modifier.weight(1f),
                 )
             }
         }
@@ -133,7 +138,7 @@ internal fun BodyPage(vm: SessionViewModel, ws: Workspace) {
             if (pts.isEmpty()) Text(
                 "Nothing logged in this range. The last ${series.label.lowercase()} is from ${series.points.last().first.short()}.",
                 style = MaterialTheme.typography.bodyMedium, color = muted, modifier = Modifier.padding(vertical = 24.dp),
-            ) else BodyChart(pts, titleOf(series), series.unit)
+            ) else BodyChart(pts, rolling7(series.points).filter { from == null || it.first >= from }, titleOf(series), series.unit)
         }
         item {
             OutlinedButton(onClick = { logging = true }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) { Text("Log today") }
@@ -159,14 +164,15 @@ internal fun BodyPage(vm: SessionViewModel, ws: Workspace) {
 }
 
 /**
- * One measurement over time: one series, so no legend. Dates are spaced by time, not by entry, so a
+ * One measurement over time: entries thin and muted, the 7-day average as the line. Dates are spaced by time, not by entry, so a
  * gap in logging shows as a gap. A 2 dp line; markers while there are few enough to tell apart; tap or
  * drag to read a point. Recessive guides at the lowest and highest value.
  */
 @Composable
-private fun BodyChart(pts: List<Pair<Day, Double>>, title: String, unit: String) {
+private fun BodyChart(pts: List<Pair<Day, Double>>, avg: List<Pair<Day, Double>>, title: String, unit: String) {
     val lo = pts.minOf { it.second }
     val hi = pts.maxOf { it.second }
+    val entry = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
     val flat = hi - lo < 1e-6
     val first = pts.first().first.epochDay
     val days = (pts.last().first.epochDay - first).coerceAtLeast(1)
@@ -178,7 +184,10 @@ private fun BodyChart(pts: List<Pair<Day, Double>>, title: String, unit: String)
     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall)
         val p = pts[picked]
-        Text("${p.first.short()}: ${withUnit(p.second, unit)}", style = MaterialTheme.typography.bodySmall, color = muted)
+        Text(
+            "${p.first.short()}: ${withUnit(p.second, unit)}" + (avg.getOrNull(picked)?.let { " · 7-day avg ${withUnit(it.second, unit)}" } ?: ""),
+            style = MaterialTheme.typography.bodySmall, color = muted,
+        )
         Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
             Column(
                 Modifier.height(180.dp).padding(end = 6.dp),
@@ -216,21 +225,45 @@ private fun BodyChart(pts: List<Pair<Day, Double>>, title: String, unit: String)
                     drawLine(guide, Offset(0f, pad), Offset(size.width, pad), 1.dp.toPx())
                     drawLine(guide, Offset(0f, pad + h), Offset(size.width, pad + h), 1.dp.toPx())
                 }
-                for (i in 1..pts.lastIndex) drawLine(line, at(i - 1), at(i), 2.dp.toPx())
-                if (pts.size <= 40 || pts.size == 1) for (i in pts.indices) {
-                    drawCircle(surface, 6.dp.toPx(), at(i))
-                    drawCircle(line, 4.dp.toPx(), at(i))
+                // entries: a thin muted line and small dots; the 7-day average over them
+                for (i in 1..pts.lastIndex) drawLine(entry, at(i - 1), at(i), 1.dp.toPx())
+                if (pts.size <= 40 || pts.size == 1) for (i in pts.indices) drawCircle(entry, 2.5.dp.toPx(), at(i))
+                for (i in 1..avg.lastIndex.coerceAtMost(pts.lastIndex)) {
+                    fun a(j: Int) = Offset(at(j).x, if (flat) size.height / 2 else pad + (h * (1 - (avg[j].second - lo) / (hi - lo))).toFloat())
+                    drawLine(line, a(i - 1), a(i), 2.dp.toPx(), cap = StrokeCap.Round)
                 }
                 drawCircle(surface, 6.dp.toPx(), at(picked))
                 drawCircle(line, 4.dp.toPx(), at(picked))
                 drawCircle(line, 8.dp.toPx(), at(picked), style = Stroke(2.dp.toPx()))
             }
         }
+        Row(Modifier.fillMaxWidth().padding(start = 28.dp, top = 2.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            LegendKey(entry, dot = true, "Entries")
+            LegendKey(line, dot = false, "7-day avg")
+        }
         Row(Modifier.fillMaxWidth().padding(start = 28.dp)) {
             Text(pts.first().first.short(), style = MaterialTheme.typography.labelSmall, color = muted, modifier = Modifier.weight(1f))
             if (pts.size > 1) Text(pts.last().first.short(), style = MaterialTheme.typography.labelSmall, color = muted)
         }
     }
+}
+
+/** Legend entry: a small dot or a short line in the mark's colour, the name in text colour. */
+@Composable
+private fun LegendKey(color: androidx.compose.ui.graphics.Color, dot: Boolean, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.padding(end = 6.dp).height(8.dp).width(14.dp)) {
+            if (dot) drawCircle(color, 2.5.dp.toPx(), center)
+            else drawLine(color, Offset(0f, center.y), Offset(size.width, center.y), 2.dp.toPx(), cap = StrokeCap.Round)
+        }
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** For each entry, the mean of the entries in the 7 days up to it. */
+internal fun rolling7(points: List<Pair<Day, Double>>): List<Pair<Day, Double>> = points.map { (d, _) ->
+    val week = points.filter { it.first.epochDay in (d.epochDay - 6)..d.epochDay }
+    d to week.sumOf { it.second } / week.size
 }
 
 /**
@@ -260,8 +293,9 @@ internal fun BodyDialog(series: List<BodySeries>, onDismiss: () -> Unit, onSave:
         title = { Text("Body log today") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (n in names) {
+                for ((k, n) in names.withIndex()) {
                     val unit = bodyUnit(n)
+                    val lastField = k == names.lastIndex
                     val last = byName[n]?.points?.lastOrNull()
                     OutlinedTextField(
                         value = texts[n] ?: "", onValueChange = { texts[n] = it }, singleLine = true,
@@ -269,7 +303,9 @@ internal fun BodyDialog(series: List<BodySeries>, onDismiss: () -> Unit, onSave:
                         placeholder = last?.let { { Text(fmtNum(round2(it.second))) } },
                         isError = n in bad,
                         supportingText = last?.let { { Text("Last: ${withUnit(it.second, unit)} · ${it.first.short()}") } },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        // Next moves to the following field; Done on the last one saves
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = if (lastField) ImeAction.Done else ImeAction.Next),
+                        keyboardActions = if (lastField) KeyboardActions(onDone = { if (filled.isNotEmpty() && bad.isEmpty()) onSave(filled.associateWith { parse(it)!! }) }) else KeyboardActions.Default,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

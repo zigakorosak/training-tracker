@@ -12,9 +12,15 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.os.Bundle
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.View
 import android.widget.RemoteViews
+import training.syntax.BodySeries
 import training.syntax.Day
+import training.syntax.bodyLabel
+import training.syntax.bodySeries
 import training.syntax.Resolver
 import training.syntax.Workspace
 import training.syntax.fmtNum
@@ -39,9 +45,8 @@ internal class WidgetData(
     val weeks: List<Int>,
     /** This week's most trained muscles. */
     val muscles: List<Pair<String, Int>>,
-    val bw: Pair<Day, Double>?,
-    /** Bodyweight over the last 90 days. */
-    val bwSeries: List<Pair<Day, Double>>,
+    /** Every body measurement, bodyweight first: all its points up to today. */
+    val body: List<BodySeries>,
 ) {
     companion object {
         private const val WEEKS = 8
@@ -77,9 +82,8 @@ internal class WidgetData(
             val weeks = (WEEKS - 1 downTo 0).map { i -> vol[monday.plusDays(-7L * i)]?.let { it.sets.values.sum() + it.untagged.values.sum() } ?: 0 }
             val muscles = vol[monday]?.sets?.entries?.sortedByDescending { it.value }?.map { it.key to it.value } ?: emptyList()
 
-            val bwAll = ws.body.filter { "bw" in it.values && it.date <= today }.map { it.date to it.values.getValue("bw") }
-            val since = today.plusDays(-90)
-            return WidgetData(p?.name, session, detail, weeks, muscles, bwAll.lastOrNull(), bwAll.filter { it.first >= since })
+            val body = bodySeries(ws).map { s -> s.copy(points = s.points.filter { it.first <= today }) }.filter { it.points.isNotEmpty() }
+            return WidgetData(p?.name, session, detail, weeks, muscles, body)
         }
 
         fun ago(d: Day, today: Day): String = when (val n = today.epochDay - d.epochDay) {
@@ -125,11 +129,11 @@ abstract class BaseWidget : AppWidgetProvider() {
         // the widget's size in px, for charts drawn to fit
         val w = (options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250) * d).toInt()
         val h = (options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 110) * d).toInt()
-        fill(context, v, data, w, h)
+        fill(context, v, data, w, h, prefs.widgetBody(id))
         return v
     }
 
-    internal abstract fun fill(context: Context, v: RemoteViews, data: WidgetData?, w: Int, h: Int)
+    internal abstract fun fill(context: Context, v: RemoteViews, data: WidgetData?, w: Int, h: Int, body: List<String>)
 
     internal fun program(context: Context, v: RemoteViews, data: WidgetData?) {
         v.setTextViewText(R.id.program_title, data?.program ?: "Training")
@@ -151,24 +155,53 @@ abstract class BaseWidget : AppWidgetProvider() {
         v.setOnClickPendingIntent(R.id.part_volume, open(context, TARGET_VOLUME))
     }
 
-    internal fun bodyweight(context: Context, v: RemoteViews, data: WidgetData?, chartW: Int, chartH: Int, short: Boolean) {
-        val bw = data?.bw
+    /**
+     * The body part: one measurement (bodyweight by default) with its 90-day change and 7-day average, or up
+     * to three on one chart, each line in its own colour and named in that colour's dot in the title.
+     */
+    internal fun body(context: Context, v: RemoteViews, data: WidgetData?, names: List<String>, chartW: Int, chartH: Int, short: Boolean) {
         val today = LocalDate.now().let { Day(it.year, it.monthValue, it.dayOfMonth) }
-        v.setTextViewText(R.id.bw_title, "Bodyweight")
-        v.setTextViewText(R.id.bw_value, bw?.let { "${fmtNum(it.second)} kg" } ?: if (short) "Log it" else "Tap to log")
-        if (!short) {
-            val series = data?.bwSeries ?: emptyList()
-            val change = if (series.size >= 2) series.last().second - series.first().second else null
-            v.setTextViewText(
-                R.id.bw_detail,
-                listOfNotNull(
-                    bw?.let { WidgetData.ago(it.first, today) },
-                    change?.let { (if (it > 0) "+" else if (it < 0) "−" else "±") + fmtNum(Math.round(kotlin.math.abs(it) * 10) / 10.0) + " kg in 90 days" },
-                ).joinToString(" · "),
-            )
+        val since = today.plusDays(-90)
+        val picked = names.mapNotNull { n -> data?.body?.firstOrNull { it.name == n } }.take(3)
+        val series = picked.map { it.points.filter { p -> p.first >= since } }
+        fun value(s: BodySeries) = fmtNum(Math.round(s.points.last().second * 10) / 10.0) + if (s.unit.isEmpty()) "" else " ${s.unit}"
+        if (picked.size <= 1) {
+            val s = picked.firstOrNull()
+            v.setTextViewText(R.id.bw_title, s?.label ?: names.firstOrNull()?.let { bodyLabel(it) } ?: "Bodyweight")
+            v.setTextViewText(R.id.bw_value, s?.let { value(it) } ?: if (short) "Log it" else "Tap to log")
+            if (!short) {
+                val pts = series.firstOrNull() ?: emptyList()
+                val change = if (pts.size >= 2) pts.last().second - pts.first().second else null
+                val unit = s?.unit?.let { if (it.isEmpty()) "" else " $it" } ?: ""
+                v.setTextViewText(
+                    R.id.bw_detail,
+                    listOfNotNull(
+                        s?.let { WidgetData.ago(it.points.last().first, today) },
+                        s?.let { avg7(it.points) }?.let { "7-day avg ${fmtNum(Math.round(it * 10) / 10.0)}" },
+                        change?.let { (if (it > 0) "+" else if (it < 0) "−" else "±") + fmtNum(Math.round(kotlin.math.abs(it) * 10) / 10.0) + "$unit in 90 days" },
+                    ).joinToString(" · "),
+                )
+            }
+        } else {
+            // names in white text, each after a dot in its line's colour
+            val title = SpannableStringBuilder()
+            picked.forEachIndexed { i, s ->
+                if (i > 0) title.append("  ")
+                val at = title.length
+                title.append("● ")
+                title.setSpan(ForegroundColorSpan(Charts.SERIES[i]), at, at + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                title.append(s.label)
+            }
+            v.setTextViewText(R.id.bw_title, title)
+            v.setTextViewText(R.id.bw_value, picked.joinToString(" · ") { value(it) })
+            if (!short) v.setTextViewText(R.id.bw_detail, "Last 90 days")
         }
         val min = (24 * context.resources.displayMetrics.density).toInt()
-        if (data != null) v.setImageViewBitmap(R.id.bw_chart, Charts.line(data.bwSeries, chartW.coerceAtLeast(min), chartH.coerceAtLeast(min), context))
+        if (data != null) v.setImageViewBitmap(
+            R.id.bw_chart,
+            if (series.size <= 1) Charts.line(series.firstOrNull() ?: emptyList(), chartW.coerceAtLeast(min), chartH.coerceAtLeast(min), context)
+            else Charts.lines(series, chartW.coerceAtLeast(min), chartH.coerceAtLeast(min), context),
+        )
         v.setOnClickPendingIntent(R.id.part_bw, open(context, TARGET_BODYWEIGHT))
     }
 
@@ -198,7 +231,7 @@ abstract class BaseWidget : AppWidgetProvider() {
 /** Next session of the program picked on the home screen. Tap: start or resume it. */
 class TrainingWidget : BaseWidget() {
     override val layout = R.layout.widget
-    override fun fill(context: Context, v: RemoteViews, data: WidgetData?, w: Int, h: Int) = program(context, v, data)
+    override fun fill(context: Context, v: RemoteViews, data: WidgetData?, w: Int, h: Int, body: List<String>) = program(context, v, data)
 
     companion object {
         /** Redraws every Training widget. */
@@ -209,38 +242,39 @@ class TrainingWidget : BaseWidget() {
 /** Working sets per week for 8 weeks. Tap: the volume page. */
 class VolumeWidget : BaseWidget() {
     override val layout = R.layout.widget_volume
-    override fun fill(context: Context, v: RemoteViews, data: WidgetData?, w: Int, h: Int) {
+    override fun fill(context: Context, v: RemoteViews, data: WidgetData?, w: Int, h: Int, body: List<String>) {
         val d = context.resources.displayMetrics.density
         volume(context, v, data, w - (32 * d).toInt(), h - (100 * d).toInt(), short = false)
     }
 }
 
-/** Latest bodyweight and the last 90 days. Tap: log today's weight. */
+/** Latest bodyweight (or other measurements) and the last 90 days. Tap: log today's body measurements. */
 class BodyweightWidget : BaseWidget() {
     override val layout = R.layout.widget_bodyweight
-    override fun fill(context: Context, v: RemoteViews, data: WidgetData?, w: Int, h: Int) {
+    override fun fill(context: Context, v: RemoteViews, data: WidgetData?, w: Int, h: Int, body: List<String>) {
         val d = context.resources.displayMetrics.density
-        bodyweight(context, v, data, w - (32 * d).toInt(), h - (100 * d).toInt(), short = false)
+        body(context, v, data, body, w - (32 * d).toInt(), h - (100 * d).toInt(), short = false)
     }
 }
 
 /** Next session on the left; volume and bodyweight stacked on the right. Each part opens its own screen. */
 class OverviewWidget : BaseWidget() {
     override val layout = R.layout.widget_overview
-    override fun fill(context: Context, v: RemoteViews, data: WidgetData?, w: Int, h: Int) {
+    override fun fill(context: Context, v: RemoteViews, data: WidgetData?, w: Int, h: Int, body: List<String>) {
         val d = context.resources.displayMetrics.density
         val chartW = w / 2 - (32 * d).toInt()
         val chartH = h / 2 - (46 * d).toInt()
         program(context, v, data)
         volume(context, v, data, chartW, chartH, short = true)
-        bodyweight(context, v, data, chartW, chartH, short = true)
+        body(context, v, data, body, chartW, chartH, short = true)
     }
 }
 
 /** Small charts drawn into bitmaps (widgets cannot draw themselves). Numbers only, no labels on them. */
 internal object Charts {
     private const val ACCENT = Bubble.ACCENT
-    private const val TRACK = 0x33FFFFFF
+    /** Line colours when a widget draws several measurements (validated on the black card, all pairs). */
+    val SERIES = intArrayOf(0xFF338CED.toInt(), 0xFFE76624.toInt(), 0xFF00A888.toInt())
 
     /** One bar per value, the last one (now) full colour, the rest dimmer. */
     fun bars(values: List<Int>, w: Int, h: Int, context: Context): Bitmap {
@@ -254,10 +288,8 @@ internal object Charts {
         val r = RectF()
         values.forEachIndexed { i, n ->
             val x = i * (bw + gap)
-            if (n == 0) {
-                p.color = TRACK
-                c.drawRect(x, h - 1.5f * d, x + bw, h.toFloat(), p)
-            } else {
+            // an empty week is left blank
+            if (n > 0) {
                 p.color = if (i == values.lastIndex) ACCENT else (ACCENT and 0x00FFFFFF) or (0x8C shl 24)
                 r.set(x, h - (h * n / top.toFloat()).coerceAtLeast(2 * d), x + bw, h.toFloat())
                 c.drawRoundRect(r, 3 * d, 3 * d, p)
@@ -272,8 +304,6 @@ internal object Charts {
         val bmp = Bitmap.createBitmap(w.coerceAtLeast(1), h.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val pad = 5 * d
-        val base = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = TRACK; strokeWidth = d }
-        c.drawLine(0f, h - d / 2, w.toFloat(), h - d / 2, base)
         if (points.isEmpty()) return bmp
         val lo = points.minOf { it.second }
         val hi = points.maxOf { it.second }
@@ -289,5 +319,42 @@ internal object Charts {
         c.drawCircle(x(last), y(last), 4 * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ACCENT })
         return bmp
     }
+
+    /**
+     * Several measurements over the same dates, each scaled to its own low-high (kg and cm share no axis;
+     * the widget shows the values as text), a dot on each line's last point.
+     */
+    fun lines(series: List<List<Pair<Day, Double>>>, w: Int, h: Int, context: Context): Bitmap {
+        val d = context.resources.displayMetrics.density
+        val bmp = Bitmap.createBitmap(w.coerceAtLeast(1), h.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val pad = 5 * d
+        val all = series.flatten()
+        if (all.isEmpty()) return bmp
+        val t0 = all.minOf { it.first.epochDay }
+        val days = (all.maxOf { it.first.epochDay } - t0).coerceAtLeast(1)
+        fun x(p: Pair<Day, Double>) = pad + (w - 2 * pad) * (p.first.epochDay - t0) / days.toFloat()
+        series.forEachIndexed { i, points ->
+            if (points.isEmpty()) return@forEachIndexed
+            val lo = points.minOf { it.second }
+            val hi = points.maxOf { it.second }
+            val flat = hi - lo < 1e-6
+            fun y(p: Pair<Day, Double>) = if (flat) h / 2f else pad + (h - 2 * pad) * (1 - ((p.second - lo) / (hi - lo))).toFloat()
+            val color = SERIES[i % SERIES.size]
+            val path = Path()
+            points.forEachIndexed { j, p -> if (j == 0) path.moveTo(x(p), y(p)) else path.lineTo(x(p), y(p)) }
+            c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.STROKE; strokeWidth = 2 * d; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND })
+            val last = points.last()
+            c.drawCircle(x(last), y(last), 5.5f * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0xFF000000.toInt() })
+            c.drawCircle(x(last), y(last), 3.5f * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
+        }
+        return bmp
+    }
 }
 
+/** Mean of the entries in the 7 days up to and including the last one; null with none. */
+internal fun avg7(points: List<Pair<Day, Double>>): Double? {
+    val last = points.lastOrNull() ?: return null
+    val week = points.filter { it.first.epochDay > last.first.epochDay - 7 }
+    return week.sumOf { it.second } / week.size
+}

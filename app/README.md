@@ -93,7 +93,8 @@ Four tabs; swipe or tap.
   The choice is kept. Tap a row for each period's count.
 - **Body:** a chart of one measurement at a time: bodyweight, waist, arm, or any column in the body log.
   - Pick the measurement and the range (1, 3 or 6 months, a year, or all); both are kept.
-  - The latest value, the change over the range, its low and high, and every entry with the change from the one before.
+  - The latest value, its 7-day average, the change over the range, and every entry with the change from the one before.
+  - The chart draws the entries as thin dots and the 7-day average as the line.
   - Dates are spaced by time, so a gap in logging shows as a gap. Tap or drag on the chart to read a point.
   - **Log today** opens the body log dialog.
 - **Combined:** writes every session between two dates into one file, `generated/log-FROM-to-TO.md`.
@@ -115,17 +116,17 @@ Numbers only: nothing labels a lift as stalled.
 
 The **Bodyweight** tile (or the Bodyweight widget, or **Log today** on the Body tab) opens today's body log: a field for bodyweight and one for every measurement logged before, each with the last value as a hint. **Add a measurement** offers waist, hips, chest, neck, arm, thigh, calf, resting heart rate and sleep, or any other one-word name.
 
-Only the fields you fill in are saved, as one line in `body/bw-YYYY.md`. A new measurement starts a new header line that keeps the old columns, so earlier lines read the same. Bodyweight keeps `@bw` loads current.
+The keyboard's Next moves to the following field and Done on the last one saves. Only the fields you fill in are saved, as one line in `body/bw-YYYY.md`. A new measurement starts a new header line that keeps the old columns, so earlier lines read the same. Bodyweight keeps `@bw` loads current.
 
 ### Widgets
 
 Four home-screen widgets:
 - **Next session:** the selected program's next session. Tap to start or resume it.
 - **Volume:** working sets per week for the last 8 weeks, with this week's top muscles. Tap for the volume page.
-- **Bodyweight:** the latest weight and the last 90 days. Tap to log today's weight.
+- **Bodyweight:** the latest weight, its 7-day average and the last 90 days. Tap to log today's body measurements.
 - **Overview:** next session on the left, volume and bodyweight on the right. Each part opens its own screen.
 
-Each widget has its own settings: the background on or off, and its opacity. They open when you place a widget, and from Android 12 also from the widget's long-press menu. Widgets update when you save a session or a weight, and every half hour.
+Each widget has its own settings: the background on or off, and its opacity. The Bodyweight and Overview widgets also pick up to three body measurements for their chart; with more than one, each line has its own colour, named by a dot of that colour in the title. They open when you place a widget, and from Android 12 also from the widget's long-press menu. Widgets update when you save a session or a weight, and every half hour.
 
 ### Settings and backup
 

@@ -20,7 +20,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateListOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import training.syntax.BodySeries
+import training.syntax.Workspace
+import training.syntax.bodySeries
+import java.io.File
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -43,10 +54,11 @@ import training.app.ui.AppTheme
 import kotlin.math.roundToInt
 
 /**
- * A widget's settings: background on or off, and how opaque it is. Opens when a widget is placed and,
+ * A widget's settings: background on or off, how opaque it is, and for a body chart which measurements. Opens when a widget is placed and,
  * from Android 12, from the widget's long-press menu. Changes show on the widget straight away.
  */
 class WidgetSettingsActivity : ComponentActivity() {
+    @OptIn(ExperimentalLayoutApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val id = intent?.extras?.getInt(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID) ?: AppWidgetManager.INVALID_APPWIDGET_ID
@@ -55,12 +67,22 @@ class WidgetSettingsActivity : ComponentActivity() {
         // leaving without Done still keeps the widget, with the settings it has
         setResult(RESULT_OK, result)
         val prefs = Prefs(this)
+        // only the widgets with a body chart pick measurements
+        val provider = AppWidgetManager.getInstance(this).getAppWidgetInfo(id)?.provider?.className
+        val hasBody = provider == BodyweightWidget::class.java.name || provider == OverviewWidget::class.java.name
         enableEdgeToEdge()
         setContent {
             AppTheme {
                 var background by remember { mutableStateOf(prefs.widgetBackground(id)) }
                 var opacity by remember { mutableIntStateOf(prefs.widgetOpacity(id)) }
-                fun apply() { prefs.setWidget(id, background, opacity); BaseWidget.refreshAll(this) }
+                val body = remember { mutableStateListOf<String>().apply { addAll(prefs.widgetBody(id)) } }
+                var measurements by remember { mutableStateOf<List<BodySeries>>(emptyList()) }
+                if (hasBody) LaunchedEffect(Unit) {
+                    measurements = withContext(Dispatchers.IO) {
+                        runCatching { bodySeries(Workspace.load(DataFolder(File(prefs.folder!!)).readAll())) }.getOrDefault(emptyList())
+                    }
+                }
+                fun apply() { prefs.setWidget(id, background, opacity); prefs.setWidgetBody(id, body); BaseWidget.refreshAll(this) }
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Column(Modifier.safeDrawingPadding().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Text("Widget", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
@@ -87,6 +109,27 @@ class WidgetSettingsActivity : ComponentActivity() {
                                 valueRange = 10f..100f,
                                 enabled = background,
                             )
+                        }
+                        if (hasBody && measurements.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Body chart", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Up to three measurements on one chart, each line in its own colour.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for (s in measurements) {
+                                    val on = s.name in body
+                                    FilterChip(
+                                        selected = on,
+                                        enabled = on || body.size < 3,
+                                        onClick = {
+                                            if (on) { if (body.size > 1) body.remove(s.name) } else body.add(s.name)
+                                            apply()
+                                        },
+                                        label = { Text(s.label) },
+                                    )
+                                }
+                            }
                         }
                         Spacer(Modifier.weight(1f))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
