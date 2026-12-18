@@ -118,9 +118,15 @@ private fun parseSessionHeader(text: String, n: Int, file: String, r: Reporter):
     val words = text.split(Regex("""\s+"""))
     val date = Day.parse(words[0])
     if (date == null) { r.error(n, "header must start with a date (YYYY-MM-DD): # $text"); return null }
-    val (name, tokenWords) = splitName(words.drop(1), Place.SESSION)
+    // a clock time right after the date: `17:05-18:17`, or `17:05` while in progress
+    var rest = words.drop(1)
+    val time = rest.firstOrNull()?.takeIf { Regex("""^\d{1,2}:\d{2}(-.*)?$""").matches(it) }?.let { w ->
+        rest = rest.drop(1)
+        SessionTime.parse(w) ?: run { r.error(n, "bad session time: $w, expected 17:05-18:17"); null }
+    }
+    val (name, tokenWords) = splitName(rest, Place.SESSION)
     val run = readTokens(tokenWords, Place.SESSION, n, r)
-    return Session(file, n, date, name.ifEmpty { null }, run.deload, run.meso, run.settings, run.tags.toList(), emptyList())
+    return Session(file, n, date, name.ifEmpty { null }, run.deload, run.meso, run.settings, run.tags.toList(), emptyList(), time)
 }
 
 /**

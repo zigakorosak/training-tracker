@@ -175,4 +175,19 @@ class Prefs(context: Context) {
     var draft: String?
         get() = sp.getString("draft", null)
         set(v) = sp.edit().putString("draft", v).apply()
+
+    /** When the workout in progress started (wall clock ms): its first set done or first timer started. */
+    var workoutStart: Long?
+        get() = sp.getLong("workout_start", 0).takeIf { it > 0 }
+        set(v) = sp.edit().putLong("workout_start", v ?: 0).apply()
+
+    /** When the last set of the workout in progress was marked done (wall clock ms): the workout's end. */
+    var lastSetAt: Long?
+        get() = sp.getLong("last_set_at", 0).takeIf { it > 0 }
+        set(v) = sp.edit().putLong("last_set_at", v ?: 0).apply()
+
+    /** A running stopwatch on an open-ended timed set (`1x?min`): "line,set,startMs". */
+    var stopwatch: String?
+        get() = sp.getString("stopwatch", null)
+        set(v) = sp.edit().putString("stopwatch", v).apply()
 }

@@ -73,8 +73,10 @@ fun resolvedLineText(p: PrescribedLine, done: Boolean = true): String {
 }
 
 /** Header with the session-wide settings that applied. */
-fun sessionHeader(s: NextSession, extraTags: List<String> = emptyList()): String {
-    val parts = mutableListOf("#", s.date.toString(), s.position.session)
+fun sessionHeader(s: NextSession, extraTags: List<String> = emptyList(), time: SessionTime? = null): String {
+    val parts = mutableListOf("#", s.date.toString())
+    time?.let { parts += it.toString() }
+    parts += s.position.session
     if (s.deload) parts += "deload"
     if (s.noCount) parts += "nocount"
     if (s.noAsk) parts += "noask"
@@ -90,8 +92,8 @@ fun sessionHeader(s: NextSession, extraTags: List<String> = emptyList()): String
  * The full log block. [results] is parallel to [NextSession.lines]; null = not done.
  * A steps progression gets its position written into the result.
  */
-fun renderSession(s: NextSession, results: List<Result?>, tags: List<String> = emptyList()): String {
-    val out = StringBuilder(sessionHeader(s, tags)).append('\n')
+fun renderSession(s: NextSession, results: List<Result?>, tags: List<String> = emptyList(), time: SessionTime? = null): String {
+    val out = StringBuilder(sessionHeader(s, tags, time)).append('\n')
     s.lines.forEachIndexed { i, p ->
         // a blank line between exercises; a superset stays together (spec: Writing style)
         val g = p.source.group
@@ -131,6 +133,7 @@ fun describeTarget(t: Target): String = when (t) {
     is Target.RpeTarget -> "rpe${fmtNum(t.rpe)}"
     is Target.Myo -> "myo${t.target}"
     Target.Max -> "max"
+    is Target.OpenTimed -> "?${t.unit}"
 }
 
 /** `3x8-12`, `?x10`: set count and targets. */

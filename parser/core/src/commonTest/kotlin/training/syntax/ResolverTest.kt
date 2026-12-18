@@ -181,6 +181,35 @@ class ResolverTest {
         assertTrue(fullHit(lines[1]), text)
     }
 
+    @Test fun openTimedWarmupAndSessionTimeRoundTrip() {
+        val prog = "---\nrotation: [A]\n---\n### A\nW. Warm-up @ 1x?min nocount\n\nA. Bench @60 3x5\n"
+        val w = Workspace.load(mapOf("programs/p.md" to prog))
+        val n = Resolver(w, w.programs.single()).next(Day(2026, 2, 1))
+        val results = n.lines.map { p ->
+            if (p.name == "Warm-up") Result(null, emptyList(), listOf(SetResult.Timed(720.0)), emptyList(), false, null, emptyList(), null)
+            else templateResult(p)!!.copy(sets = listOf(5, 5, 5).map { SetResult.Reps(it) })
+        }
+        val text = renderSession(n, results, time = SessionTime(17 * 60 + 5, 18 * 60 + 17))
+        assertTrue(text.startsWith("# 2026-02-01 17:05-18:17 A "), text)
+        val back = parseLog(text, "out.md")
+        assertEquals(emptyList(), back.diagnostics, text)
+        val s = back.value.single()
+        assertEquals("A", s.name)
+        assertEquals(72, s.time?.minutes)
+        val warm = s.exercises[0]
+        assertEquals(listOf<Target>(Target.OpenTimed("min")), warm.sets!!.targets, text)
+        assertTrue("1x?min" in text && "[12min]" in text, text)
+        assertFalse(fullHit(warm), text)
+    }
+
+    @Test fun sessionTimeInProgressAndBad() {
+        assertEquals(SessionTime(17 * 60 + 5, null), parseLog("# 2026-02-01 17:05 A", "t").value.single().time)
+        val bad = parseLog("# 2026-02-01 25:05-26:00 A", "t")
+        assertEquals(1, bad.diagnostics.size)
+        assertEquals("A", bad.value.single().name)
+        assertEquals(30, SessionTime(23 * 60 + 50, 20).minutes)
+    }
+
     @Test fun writtenLogParsesBackWithResolvedSettings() {
         val n = next("# 2026-01-07 A\nB. Curl @ 2x10 [@15 10,10]\n# 2026-01-09 B")
         val results = n.lines.map { p ->

@@ -210,6 +210,7 @@ private val reMyo = Regex("""^myo(\d+)?(?:\((.*)\))?$""")
 fun parseTarget(v: String, line: Int, r: Reporter): Target? {
     val s = v.lowercase()
     if (s == "?") return Target.Max
+    Regex("""^\?(s|sec|min|h)$""").matchEntire(s)?.let { return Target.OpenTimed(if (it.groupValues[1] == "sec") "s" else it.groupValues[1]) }
     reTarget.matchEntire(s)?.let { return Target.Reps(s.toInt()) }
     reCap.matchEntire(s)?.let { return Target.Reps(it.groupValues[1].toInt(), it.groupValues[2].toDouble()) }
     reRange.matchEntire(s)?.let {

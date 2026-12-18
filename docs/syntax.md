@@ -200,6 +200,7 @@ Sets are always written `Nx` followed by one value or exactly N comma-separated 
 | `3x5,5,3` | reps per set |
 | `5x1+2` | complex, e.g. Snatch + OHS (1 + 2 = 3 reps per set) |
 | `3x30s`, `1x20min`, `6x500m` | time or distance; unit required; `min` = minutes, `m` = metres |
+| `1x?min`, `1x?s` | open-ended time: the app runs a stopwatch until you stop it and logs the time in that unit (`[12min]`); e.g. a warm-up as long as the day needs. Never progresses |
 | `x8` | inherited set count (within a group), 8 reps; also `xmyo12`, `xrpe8` |
 | `?x5` | open number of sets or rounds of 5 (as many rounds as possible) |
 | `3x?` | 3 sets of as many reps as possible |
@@ -366,7 +367,7 @@ A. Back Squat @100 3x5
 - The parser reads every `.md` file in `logs/` and splits on headers.
 - `generated/` holds combined logs (see Combined log); the parser never reads it.
 
-Session header format: `# YYYY-MM-DD [session] [deload] [nocount] [noask] [mesoM.N] [setting tokens] [#tags]`. Only the date is required; a header without a session holds settings changes only.
+Session header format: `# YYYY-MM-DD [HH:MM-HH:MM] [session] [deload] [nocount] [noask] [mesoM.N] [setting tokens] [#tags]`. Only the date is required; a header without a session holds settings changes only. The time range right after the date is when the session ran, written by the app: from the first set done (or timer started) to the last set marked done, e.g. `# 2026-12-18 17:05-18:17 Lower B`; a start alone (`17:05`) is also accepted. Optional in hand-written logs.
 
 ### Log line
 

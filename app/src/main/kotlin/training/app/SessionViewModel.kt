@@ -14,7 +14,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import training.syntax.*
 import java.io.File
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 
 /** One set as shown on screen: what was lifted and done, as text the log syntax understands. */
 data class SetEntry(val load: String, val value: String, val done: Boolean = false)
@@ -346,8 +348,11 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
             else restoredSessionName(date)?.takeIf { it != next.position.session }?.let {
                 next = resolver.next(date, next.position.copy(session = it))
             }
-            val lines = restoreDraft(next) ?: next.lines.map { defaultState(it) }
+            val restored = restoreDraft(next)
+            val lines = restored ?: next.lines.map { defaultState(it) }
             skipped = emptyList(); lastDone = null
+            // the clock belongs to the draft: none (or yesterday's) means no workout is on
+            if (restored == null) clearWorkout() else prefs.workoutStart?.let { WorkoutClock.show(getApplication(), it) }
             val names = prog.mesos.getOrNull(next.position.meso - 1)?.sessions?.map { it.name } ?: emptyList()
             _screen.value = Screen.Session(next, lines, names, ws.diagnostics, message)
         }
@@ -444,6 +449,8 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         updateLine(line) { l -> l.copy(sets = l.sets.mapIndexed { i, e -> if (i == set) e.copy(done = nowDone) else e }) }
         lastDone = if (nowDone) Step(line, set) else null
         if (!nowDone) return
+        markStarted()
+        prefs.lastSetAt = System.currentTimeMillis()
         // the last set of the workout: nothing left to rest for
         val after = _screen.value as? Screen.Session ?: return
         val lastSet = after.lines.all { l -> l.sets.all { it.done } }
@@ -481,6 +488,62 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     fun toggleTimedSets(on: Boolean) { prefs.timedSets = on; timedSets = on }
+
+    // ---- workout clock and stopwatch ---------------------------------------------------------------
+
+    /** Wall-clock ms when the workout in progress started, or null before its first set or timer. */
+    var workoutStart by mutableStateOf(prefs.workoutStart)
+        private set
+
+    /** A running stopwatch on an open-ended timed set (`1x?min`). */
+    data class Stopwatch(val line: Int, val set: Int, val start: Long)
+
+    var stopwatch by mutableStateOf(prefs.stopwatch?.split(',')?.mapNotNull { it.toLongOrNull() }
+        ?.takeIf { it.size == 3 }?.let { Stopwatch(it[0].toInt(), it[1].toInt(), it[2]) })
+        private set
+
+    /** The workout starts with the first thing done: a set marked done or a timer started. */
+    private fun markStarted() {
+        if (prefs.workoutStart != null) return
+        val now = System.currentTimeMillis()
+        prefs.workoutStart = now
+        workoutStart = now
+        WorkoutClock.show(getApplication(), now)
+    }
+
+    private fun clearWorkout() {
+        prefs.workoutStart = null; prefs.lastSetAt = null; prefs.stopwatch = null
+        workoutStart = null; stopwatch = null
+        WorkoutClock.cancel(getApplication())
+    }
+
+    /** First set (or timer) to last set marked done, as clock times for the log header; null if no set was done. */
+    private fun workoutTime(): SessionTime? {
+        val start = prefs.workoutStart ?: return null
+        val end = prefs.lastSetAt ?: return null
+        fun clock(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).let { it.hour * 60 + it.minute }
+        return SessionTime(clock(start), clock(end))
+    }
+
+    fun startStopwatch(line: Int, set: Int) {
+        markStarted()
+        val sw = Stopwatch(line, set, System.currentTimeMillis())
+        prefs.stopwatch = "${sw.line},${sw.set},${sw.start}"
+        stopwatch = sw
+    }
+
+    /** Stops the stopwatch and marks its set done with the time, in the line's unit (`?min` whole minutes, `?s` seconds). */
+    fun stopStopwatch() {
+        val sw = stopwatch ?: return
+        val s = _screen.value as? Screen.Session ?: return
+        prefs.stopwatch = null
+        stopwatch = null
+        val e = s.lines.getOrNull(sw.line)?.sets?.getOrNull(sw.set) ?: return
+        val secs = ((System.currentTimeMillis() - sw.start) / 1000).coerceAtLeast(1)
+        val unit = (s.next.lines[sw.line].sets?.targetFor(sw.set) as? Target.OpenTimed)?.unit
+        val value = if (unit == "s") "${secs}s" else "${Math.round(secs / 60.0).coerceAtLeast(1)}min"
+        complete(sw.line, sw.set, e.load, value)
+    }
 
     fun startTimer(seconds: Long, label: String) = RestTimerService.start(getApplication(), seconds, label)
     fun stopTimer() = RestTimerService.stop(getApplication())
@@ -553,13 +616,14 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         val s = _screen.value as? Screen.Session ?: return
         val folder = prefs.folder ?: return
         val next = s.next.copy(lines = s.next.lines.mapIndexed { i, p -> askedJump(p, s.lines[i])?.let { j -> p.copy(progressed = true, jump = j) } ?: p })
-        val text = renderSession(next, results(s))
+        val text = renderSession(next, results(s), time = workoutTime())
         val wave = workspace?.let { ws -> endsWave(Resolver(ws, s.next.program), s.next) } == true
         viewModelScope.launch {
             val saved = withContext(Dispatchers.IO) { runCatching { DataFolder(File(folder)).writeLog(s.next.date, text) } }
             saved.onSuccess {
                 prefs.draft = null
                 stopTimer()
+                clearWorkout()
                 BaseWidget.refreshAll(getApplication())
                 home(message = if (wave) "Saved logs/${it.name}. That was the last session of the wave" else "Saved logs/${it.name}", maxesHint = wave)
             }.onFailure {
@@ -673,11 +737,13 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
     fun discardDraft() {
         prefs.draft = null
+        clearWorkout()
         load()
     }
 
     fun switchSession(name: String) {
         prefs.draft = null
+        clearWorkout()
         load(session = name)
     }
 

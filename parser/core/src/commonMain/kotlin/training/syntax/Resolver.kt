@@ -505,7 +505,7 @@ fun fullHit(ex: ExerciseLine, target: SetSpec? = ex.sets): Boolean {
     if (res.hold) return false
     val n = spec.count ?: return false
     // only max-rep sets: nothing to reach, so no automatic step up
-    if (spec.targets.all { it is Target.Max }) return false
+    if (spec.targets.all { it is Target.Max || it is Target.OpenTimed }) return false
     val done = expandValues(ex)
     if (done.size < n) return false
     return done.withIndex().all { (i, v) ->
@@ -519,6 +519,7 @@ fun fullHit(ex: ExerciseLine, target: SetSpec? = ex.sets): Boolean {
                 else -> false
             }
             is Target.Timed -> v is SetResult.Timed && v.seconds >= t.seconds
+            is Target.OpenTimed -> v is SetResult.Timed
             is Target.Distance -> v is SetResult.Distance && v.metres >= t.metres
             else -> false
         }

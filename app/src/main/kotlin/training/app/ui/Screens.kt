@@ -253,6 +253,13 @@ private fun weightText(p: PrescribedLine): String? = if (p.source.load is Load.B
     null -> null
 }
 
+/** Elapsed time as 4:05 or 1:02:05. */
+internal fun clockText(seconds: Long): String {
+    val s = seconds.coerceAtLeast(0)
+    val h = s / 3600; val m = s % 3600 / 60; val sec = s % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+}
+
 /** "3 × 5", "3 × 8–12", "1 × myo 12", "4 × 20 m" */
 private fun targetText(p: PrescribedLine): String {
     val s = p.sets ?: return ""
@@ -266,13 +273,14 @@ private fun targetText(p: PrescribedLine): String {
             is Target.RpeTarget -> "RPE ${fmtNum(t.rpe)}"
             is Target.Myo -> "myo ${t.target}"
             is Target.Max -> "max reps"
+            is Target.OpenTimed -> "open time"
         }
     }.distinct()
     return "${s.count ?: "?"} × " + targets.joinToString(", ")
 }
 
 private fun valueLabel(p: PrescribedLine): String = when (p.sets?.targets?.firstOrNull()) {
-    is Target.Timed -> "time"
+    is Target.Timed, is Target.OpenTimed -> "time"
     is Target.Distance -> "m"
     is Target.Myo -> "reps a+b+c"
     is Target.Complex -> "reps a+b"
@@ -475,13 +483,6 @@ private fun ProgramItem(
             Spacer(Modifier.height(16.dp))
             Text("NEXT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             Text(c.session, style = MaterialTheme.typography.headlineMedium)
-            Spacer(Modifier.height(16.dp))
-            val content: @Composable RowScope.() -> Unit = {
-                Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(if (c.inProgress) "Resume" else "Start")
-            }
-            Button(onClick = onOpen, modifier = Modifier.fillMaxWidth().height(52.dp), content = content)
             // the program has ended; its preamble names the next one
             c.continueWith?.let { (file, name) ->
                 Text(
@@ -555,8 +556,13 @@ private fun SessionScreen(vm: SessionViewModel, s: Screen.Session) {
                                     Pill("Deload", MaterialTheme.colorScheme.tertiary)
                                 }
                             }
+                            val start = vm.workoutStart
+                            val clock = if (start != null) {
+                                val now by produceState(System.currentTimeMillis(), start) { while (true) { value = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) } }
+                                " · " + clockText((now - start) / 1000)
+                            } else ""
                             Text(
-                                "${s.next.program.name} · meso ${pos.meso}, week ${pos.micro}",
+                                "${s.next.program.name} · meso ${pos.meso}, week ${pos.micro}$clock",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -679,7 +685,7 @@ private fun BottomBar(vm: SessionViewModel, onFinish: () -> Unit) {
  */
 private fun asksResult(p: PrescribedLine): Boolean {
     // max-rep sets have no number to pre-fill: always ask
-    if (p.sets?.targets?.any { it is Target.Max } == true) return true
+    if (p.sets?.targets?.any { it is Target.Max || it is Target.OpenTimed } == true) return true
     // noask: a line not meant to progress is ticked as planned
     if (p.source.settings.noAsk) return false
     if (p.source.load == null) return false
@@ -998,7 +1004,21 @@ private fun FocusPage(vm: SessionViewModel, s: Screen.Session, tick: (Int, Int) 
             p.rest.seconds > 0 -> "rest ${durationText(p.rest.seconds.toDouble())}"
             else -> null
         }
-        Button(
+        val open = p.sets?.targets?.let { it.getOrNull(cur.set) ?: it.lastOrNull() } is Target.OpenTimed
+        val sw = vm.stopwatch
+        if (open) Button(
+            // an open-ended timed set (`1x?min`): Start runs a stopwatch, Stop logs its time
+            onClick = { if (sw != null) vm.stopStopwatch() else vm.startStopwatch(cur.line, cur.set) },
+            modifier = Modifier.fillMaxWidth().height(64.dp),
+            shape = RoundedCornerShape(20.dp),
+        ) {
+            Icon(if (sw != null) Icons.Default.Check else Icons.Default.PlayArrow, null)
+            Spacer(Modifier.width(10.dp))
+            if (sw != null) {
+                val now by produceState(System.currentTimeMillis(), sw) { while (true) { value = System.currentTimeMillis(); kotlinx.coroutines.delay(500) } }
+                Text("Stop  ·  " + clockText((now - sw.start) / 1000), style = MaterialTheme.typography.titleMedium)
+            } else Text("Start", style = MaterialTheme.typography.titleMedium)
+        } else Button(
             onClick = { tick(cur.line, cur.set) },
             modifier = Modifier.fillMaxWidth().height(64.dp),
             shape = RoundedCornerShape(20.dp),

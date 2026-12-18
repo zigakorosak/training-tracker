@@ -59,6 +59,9 @@ sealed interface Target {
 
     /** `?`: as many reps as possible (`3x?`, or one set of `3x5,5,?`). */
     data object Max : Target
+
+    /** `?min`, `?s`: open-ended time, stopped by hand (a warm-up as long as it takes); logged in [unit]. */
+    data class OpenTimed(val unit: String) : Target
 }
 
 /**
@@ -188,9 +191,34 @@ data class Session(
     val settings: Settings,
     val tags: List<String>,
     val entries: List<Entry>,
+    /** `17:05-18:17` (or `17:05` while in progress) after the date: when the session started and ended. */
+    val time: SessionTime? = null,
 ) {
     val exercises get() = entries.filterIsInstance<Entry.Exercise>().map { it.ex }
 }
+
+/** Clock times as minutes after midnight; [end] is null while the session is in progress. */
+data class SessionTime(val start: Int, val end: Int?) {
+    /** Length in minutes; a session past midnight wraps. */
+    val minutes: Int? get() = end?.let { (it - start + 1440) % 1440 }
+
+    override fun toString() = fmtClock(start) + (end?.let { "-" + fmtClock(it) } ?: "")
+
+    companion object {
+        private val re = Regex("""^(\d{1,2}):(\d{2})(?:-(\d{1,2}):(\d{2}))?$""")
+
+        fun parse(s: String): SessionTime? {
+            val m = re.matchEntire(s) ?: return null
+            val g = m.groupValues
+            fun mins(h: String, mm: String): Int? = if (h.toInt() < 24 && mm.toInt() < 60) h.toInt() * 60 + mm.toInt() else null
+            val start = mins(g[1], g[2]) ?: return null
+            if (g[3].isEmpty()) return SessionTime(start, null)
+            return SessionTime(start, mins(g[3], g[4]) ?: return null)
+        }
+    }
+}
+
+fun fmtClock(minutes: Int) = (minutes / 60).toString().padStart(2, '0') + ":" + (minutes % 60).toString().padStart(2, '0')
 
 data class ProgramSession(val line: Int, val name: String, val settings: Settings, val entries: List<Entry>) {
     val exercises get() = entries.filterIsInstance<Entry.Exercise>().map { it.ex }
