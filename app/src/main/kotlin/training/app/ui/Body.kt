@@ -31,6 +31,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -279,6 +283,14 @@ internal fun BodyDialog(series: List<BodySeries>, onDismiss: () -> Unit, onSave:
     val texts = remember(series) { mutableStateMapOf<String, String>() }
     var adding by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
+    // the keypad opens on bodyweight straight away, no tap on the field needed
+    val first = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(150) // the dialog's window has to be up before it can take focus
+        runCatching { first.requestFocus() }
+        keyboard?.show()
+    }
     fun parse(n: String): Double? = texts[n]?.trim()?.replace(',', '.')?.toDoubleOrNull()
         ?.takeIf { if (n == "bw") it in 20.0..400.0 else it > 0 && it < 100000 }
     val filled = names.filter { !texts[it].isNullOrBlank() }
@@ -306,7 +318,7 @@ internal fun BodyDialog(series: List<BodySeries>, onDismiss: () -> Unit, onSave:
                         // Next moves to the following field; Done on the last one saves
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = if (lastField) ImeAction.Done else ImeAction.Next),
                         keyboardActions = if (lastField) KeyboardActions(onDone = { if (filled.isNotEmpty() && bad.isEmpty()) onSave(filled.associateWith { parse(it)!! }) }) else KeyboardActions.Default,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = if (k == 0) Modifier.fillMaxWidth().focusRequester(first) else Modifier.fillMaxWidth(),
                     )
                 }
                 if (!adding) TextButton(onClick = { adding = true }) { Text("Add a measurement") }
