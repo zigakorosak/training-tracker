@@ -1,17 +1,17 @@
 package training.app.ui
 
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
-import android.os.Build
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
-import android.os.SystemClock
-import androidx.activity.compose.BackHandler
+import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathData
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.graphics.SolidColor as Solid
+import training.app.Env
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -55,9 +55,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -72,8 +69,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import training.app.LineState
 import training.app.ProgramCard
-import training.app.R
-import training.app.RestTimerService
 import training.app.Screen
 import training.app.SessionViewModel
 import training.app.SetEntry
@@ -83,20 +78,17 @@ import training.app.focusSteps
 import training.app.innerRest
 import training.app.Updater
 import training.syntax.*
-import java.time.LocalDate
-import java.time.format.TextStyle
-import java.time.temporal.ChronoUnit
-import java.util.Locale
 
 // ---- theme ----------------------------------------------------------------------------------------
 
 @Composable
-fun AppTheme(content: @Composable () -> Unit) {
-    val context = LocalContext.current
-    val colors = if (isSystemInDarkTheme()) {
+fun AppTheme(dynamic: @Composable (dark: Boolean) -> ColorScheme? = { null }, content: @Composable () -> Unit) {
+    val dark = isSystemInDarkTheme()
+    val wallpaper = dynamic(dark)
+    val colors = if (dark) {
         // true black for AMOLED: pixels off behind everything, cards just lifted off it
         // wallpaper colours need Android 12; Android 11 gets the plain Material scheme
-        (if (Build.VERSION.SDK_INT >= 31) dynamicDarkColorScheme(context) else darkColorScheme()).copy(
+        (wallpaper ?: darkColorScheme()).copy(
             background = Color.Black,
             surface = Color.Black,
             surfaceDim = Color.Black,
@@ -110,7 +102,7 @@ fun AppTheme(content: @Composable () -> Unit) {
             outline = Color(0xFF5C5C5C),
         )
     } else {
-        if (Build.VERSION.SDK_INT >= 31) dynamicLightColorScheme(context) else lightColorScheme()
+        wallpaper ?: lightColorScheme()
     }
     MaterialTheme(colorScheme = colors, content = content)
 }
@@ -130,12 +122,12 @@ internal fun outlinedCardColors() = CardDefaults.cardColors(containerColor = Mat
 @Composable
 fun App(vm: SessionViewModel, onPickFolder: () -> Unit, onPickBackupFolder: () -> Unit, onGrantFiles: () -> Unit) {
     val screen by vm.screen.collectAsStateWithLifecycle()
-    val update by Updater.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    LaunchedEffect(Unit) { Updater.check(context) }
+    val updater = vm.platform.updater
+    val update = updater?.state?.collectAsStateWithLifecycle()?.value
+    LaunchedEffect(Unit) { updater?.check() }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize()) {
-            update?.let { UpdateBanner(it, Modifier.windowInsetsPadding(WindowInsets.statusBars)) }
+            if (update != null && updater != null) UpdateBanner(updater, update, Modifier.windowInsetsPadding(WindowInsets.statusBars))
             // the banner takes the status bar space; the screen below must not pad for it again
             Box(Modifier.weight(1f).then(if (update != null) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) {
                 when (val s = screen) {
@@ -161,8 +153,7 @@ fun App(vm: SessionViewModel, onPickFolder: () -> Unit, onPickBackupFolder: () -
 }
 
 @Composable
-private fun UpdateBanner(state: Updater.State, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
+private fun UpdateBanner(updater: Updater, state: Updater.State, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     Surface(color = MaterialTheme.colorScheme.background, modifier = modifier.fillMaxWidth()) {
       Column {
@@ -176,12 +167,12 @@ private fun UpdateBanner(state: Updater.State, modifier: Modifier = Modifier) {
             Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
             when (state) {
                 is Updater.State.Available -> {
-                    TextButton(onClick = { Updater.dismiss() }) { Text("Later") }
-                    Button(onClick = { scope.launch { Updater.install(context, state.version, state.url) } }) { Text("Update") }
+                    TextButton(onClick = { updater.dismiss() }) { Text("Later") }
+                    Button(onClick = { scope.launch { updater.install(state.version, state.url) } }) { Text("Update") }
                 }
                 is Updater.State.Failed -> {
-                    TextButton(onClick = { Updater.dismiss() }) { Text("Close") }
-                    TextButton(onClick = { scope.launch { Updater.install(context, state.version, state.url) } }) { Text("Retry") }
+                    TextButton(onClick = { updater.dismiss() }) { Text("Close") }
+                    TextButton(onClick = { scope.launch { updater.install(state.version, state.url) } }) { Text("Retry") }
                 }
                 else -> {}
             }
@@ -207,16 +198,17 @@ private fun Message(text: String, button: String, onClick: () -> Unit) {
 // ---- formatting: the app shows values, never the log syntax ---------------------------------------
 
 internal fun Day.pretty(): String {
-    val d = LocalDate.of(year, month, day)
-    val today = LocalDate.now()
-    return when (val days = ChronoUnit.DAYS.between(d, today)) {
+    val today = Env.platform.today()
+    return when (val days = today.epochDay - epochDay) {
         0L -> "today"
         1L -> "yesterday"
         in 2..6 -> "$days days ago"
-        else -> "${d.dayOfMonth} ${d.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())}" +
-            if (d.year != today.year) " ${d.year}" else ""
+        else -> "$day ${Env.platform.monthName(month, short = true)}" + if (year != today.year) " $year" else ""
     }
 }
+
+/** 7 -> "07" */
+internal fun pad2(n: Long) = n.toString().padStart(2, '0')
 
 internal fun loadText(l: Load): String = when (l) {
     is Load.Fixed -> l.values.distinct().joinToString(" / ") { fmtNum(it) } + " kg"
@@ -229,7 +221,7 @@ internal fun loadText(l: Load): String = when (l) {
 
 internal fun durationText(seconds: Double): String {
     val s = seconds.toInt()
-    return if (s >= 60) "%d:%02d".format(s / 60, s % 60) else "${s}s"
+    return if (s >= 60) "${s / 60}:${pad2((s % 60).toLong())}" else "${s}s"
 }
 
 internal fun setText(v: SetResult): String = when (v) {
@@ -257,7 +249,7 @@ private fun weightText(p: PrescribedLine): String? = if (p.source.load is Load.B
 internal fun clockText(seconds: Long): String {
     val s = seconds.coerceAtLeast(0)
     val h = s / 3600; val m = s % 3600 / 60; val sec = s % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+    return if (h > 0) "$h:${pad2(m)}:${pad2(sec)}" else "$m:${pad2(sec)}"
 }
 
 /** "3 × 5", "3 × 8–12", "1 × myo 12", "4 × 20 m" */
@@ -295,7 +287,6 @@ private fun HomeScreen(vm: SessionViewModel, s: Screen.Home) {
     var menu by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(s.message) {
         val m = s.message ?: return@LaunchedEffect
@@ -313,11 +304,10 @@ private fun HomeScreen(vm: SessionViewModel, s: Screen.Home) {
                 title = {
                     Column {
                         Text("Training", fontWeight = FontWeight.SemiBold)
-                        val today = LocalDate.now()
-                        val locale = LocalConfiguration.current.locales[0]
+                        val today = vm.platform.today()
                         Text(
-                            today.dayOfWeek.getDisplayName(TextStyle.FULL, locale) + ", " +
-                                today.dayOfMonth + " " + today.month.getDisplayName(TextStyle.FULL, locale),
+                            vm.platform.weekdayName(today.dayOfWeek) + ", " +
+                                today.day + " " + vm.platform.monthName(today.month, short = false),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -347,10 +337,16 @@ private fun HomeScreen(vm: SessionViewModel, s: Screen.Home) {
                     refreshing = true
                     val update = coroutineScope {
                         launch { vm.refreshHome() }
-                        async { Updater.check(context, force = true) }.await()
+                        async { vm.platform.updater?.check(force = true) }.await()
                     }
                     refreshing = false
-                    snackbar.showSnackbar(if (update != null) "Files reloaded. Version $update is available" else "Files reloaded. The app is up to date")
+                    snackbar.showSnackbar(
+                        when {
+                            vm.platform.updater == null -> "Files reloaded"
+                            update != null -> "Files reloaded. Version $update is available"
+                            else -> "Files reloaded. The app is up to date"
+                        },
+                    )
                 }
             },
             modifier = Modifier.fillMaxSize().padding(padding),
@@ -518,10 +514,10 @@ internal fun Pill(text: String, color: Color = Color.Unspecified, modifier: Modi
 @Composable
 private fun SessionScreen(vm: SessionViewModel, s: Screen.Session) {
     // the screen stays on while a session is open
-    val view = LocalView.current
+    val platform = vm.platform
     DisposableEffect(Unit) {
-        view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false }
+        platform.keepScreenOn(true)
+        onDispose { platform.keepScreenOn(false) }
     }
     BackHandler { vm.home() } // entries stay as a draft
     var menu by remember { mutableStateOf(false) }
@@ -558,7 +554,7 @@ private fun SessionScreen(vm: SessionViewModel, s: Screen.Session) {
                             }
                             val start = vm.workoutStart
                             val clock = if (start != null) {
-                                val now by produceState(System.currentTimeMillis(), start) { while (true) { value = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) } }
+                                val now by produceState(vm.platform.nowMillis(), start) { while (true) { value = vm.platform.nowMillis(); kotlinx.coroutines.delay(1000) } }
                                 " · " + clockText((now - start) / 1000)
                             } else ""
                             Text(
@@ -634,11 +630,11 @@ private fun SessionScreen(vm: SessionViewModel, s: Screen.Session) {
 
 @Composable
 private fun BottomBar(vm: SessionViewModel, onFinish: () -> Unit) {
-    val timer by RestTimerService.state.collectAsStateWithLifecycle()
-    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    val timer by vm.platform.timer.state.collectAsStateWithLifecycle()
+    var now by remember { mutableLongStateOf(vm.platform.timer.clock()) }
     LaunchedEffect(timer) {
         while (timer != null) {
-            now = SystemClock.elapsedRealtime()
+            now = vm.platform.timer.clock()
             delay(250)
         }
     }
@@ -652,9 +648,9 @@ private fun BottomBar(vm: SessionViewModel, onFinish: () -> Unit) {
             val t = timer
             if (t != null) {
                 val left = ((t.endsAt - now) / 1000).coerceAtLeast(0)
-                Icon(painterResource(R.drawable.ic_timer), null, tint = MaterialTheme.colorScheme.primary)
+                Icon(TimerIcon, null, tint = MaterialTheme.colorScheme.primary)
                 Text(
-                    "%d:%02d".format(left / 60, left % 60),
+                    "${left / 60}:${pad2(left % 60)}",
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.primary,
@@ -1015,7 +1011,7 @@ private fun FocusPage(vm: SessionViewModel, s: Screen.Session, tick: (Int, Int) 
             Icon(if (sw != null) Icons.Default.Check else Icons.Default.PlayArrow, null)
             Spacer(Modifier.width(10.dp))
             if (sw != null) {
-                val now by produceState(System.currentTimeMillis(), sw) { while (true) { value = System.currentTimeMillis(); kotlinx.coroutines.delay(500) } }
+                val now by produceState(vm.platform.nowMillis(), sw) { while (true) { value = vm.platform.nowMillis(); kotlinx.coroutines.delay(500) } }
                 Text("Stop  ·  " + clockText((now - sw.start) / 1000), style = MaterialTheme.typography.titleMedium)
             } else Text("Start", style = MaterialTheme.typography.titleMedium)
         } else Button(
@@ -1296,4 +1292,12 @@ private fun NumberField(
         )
         Text(label, style = if (large) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+/** The stopwatch icon of the rest timer (Material "timer"). */
+internal val TimerIcon: ImageVector by lazy {
+    ImageVector.Builder("timer", 24.dp, 24.dp, 24f, 24f).addPath(
+        addPathNodes("M15,1H9v2h6V1zM11,14h2V8h-2v6zM19.03,7.39l1.42,-1.42c-0.43,-0.51 -0.9,-0.99 -1.41,-1.41l-1.42,1.42C16.07,4.74 14.12,4 12,4c-4.97,0 -9,4.03 -9,9s4.02,9 9,9 9,-4.03 9,-9c0,-2.12 -0.74,-4.07 -1.97,-5.61zM12,20c-3.87,0 -7,-3.13 -7,-7s3.13,-7 7,-7 7,3.13 7,7 -3.13,7 -7,7z"),
+        fill = Solid(androidx.compose.ui.graphics.Color.White),
+    ).build()
 }

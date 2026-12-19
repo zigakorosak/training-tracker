@@ -55,7 +55,7 @@ internal class WidgetData(
             val prefs = Prefs(context)
             val dir = File(prefs.folder ?: return null)
             if (!File(dir, "programs").isDirectory && !File(dir, "logs").isDirectory) return null
-            val ws = Workspace.load(DataFolder(dir).readAll())
+            val ws = Workspace.load(DataFolder(FileFiles(dir)).readAll())
             val today = LocalDate.now().let { Day(it.year, it.monthValue, it.dayOfMonth) }
 
             // as the app: the program picked on the home screen, else the one logged last

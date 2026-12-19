@@ -26,7 +26,8 @@ import training.syntax.VolumeRange
 import training.syntax.volumeTable
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.runtime.produceState
-import androidx.activity.compose.BackHandler
+import androidx.compose.ui.backhandler.BackHandler
+import training.app.Env
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -80,14 +81,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import android.content.Intent
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.ui.platform.LocalContext
 import training.app.Screen
 import training.app.SessionViewModel
 import training.syntax.Day
@@ -98,9 +97,6 @@ import training.syntax.history
 import training.syntax.loggedExercises
 import training.syntax.programRuns
 import training.syntax.volume
-import java.time.LocalDate
-import java.time.format.TextStyle
-import java.util.Locale
 import kotlin.math.roundToInt
 
 // History and progress. Numbers only: nothing here labels a lift as stalled or suggests a change.
@@ -353,21 +349,17 @@ private fun E1rmChart(rows: List<HistoryRow>) {
 
 // ---- volume ---------------------------------------------------------------------------------------
 
-private fun LocalDate.toDay() = Day(year, monthValue, dayOfMonth)
-private fun Day.toLocal(): LocalDate = LocalDate.of(year, month, day)
-
 /** "12 Dec", "Dec 26" for a month; with the year when it is not this year. */
 private fun VolumePeriod.label(d: Day): String {
-    val l = d.toLocal()
-    val month = l.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())
-    return if (this == VolumePeriod.MONTH) month + if (l.year == LocalDate.now().year) "" else " ${l.year % 100}" else d.short()
+    val month = Env.platform.monthName(d.month, short = true)
+    return if (this == VolumePeriod.MONTH) month + if (d.year == Env.platform.today().year) "" else " ${d.year % 100}" else d.short()
 }
 
 @Composable
 private fun VolumePage(vm: SessionViewModel, ws: Workspace) {
     val v = vm.volumeRange
     val all = remember(ws, v.period) { volume(ws) { v.period.start(it) }.associateBy { it.week } }
-    val today = LocalDate.now().toDay()
+    val today = vm.platform.today()
     // the range ends today; with nothing logged in it, on the last day with sets. Kept when the choice changes.
     var end by remember(ws) {
         val recent = all.isEmpty() || volumeTable(ws, v, today, all).rows.isNotEmpty()
@@ -570,9 +562,8 @@ internal fun Segmented(labels: List<String>, selected: Int, onPick: (Int) -> Uni
 
 /** "21 Aug", with the year when it is not this year. */
 internal fun Day.short(): String {
-    val d = LocalDate.of(year, month, day)
-    return "${d.dayOfMonth} ${d.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())}" +
-        if (d.year != LocalDate.now().year) " ${d.year % 100}" else ""
+    return "$day ${Env.platform.monthName(month, short = true)}" +
+        if (year != Env.platform.today().year) " ${year % 100}" else ""
 }
 
 // ---- combined log --------------------------------------------------------------------------------
@@ -601,8 +592,6 @@ private fun CombinedPage(vm: SessionViewModel, ws: Workspace) {
     var to by remember(ws) { mutableStateOf(ranges.first().to) }
     var picking by remember { mutableStateOf<Boolean?>(null) } // true: from, false: to
     var written by remember(ws) { mutableStateOf<Pair<String, String>?>(null) }
-    val context = LocalContext.current
-
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Text(
@@ -624,9 +613,7 @@ private fun CombinedPage(vm: SessionViewModel, ws: Workspace) {
                 Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Saved $path", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                     TextButton(onClick = {
-                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-                            .putExtra(Intent.EXTRA_SUBJECT, path.substringAfterLast('/'))
-                        context.startActivity(Intent.createChooser(send, null))
+                        vm.platform.share(path.substringAfterLast('/'), text)
                     }) { Text("Share") }
                 }
             }

@@ -1,10 +1,6 @@
 package training.app.ui
 
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
-import android.text.format.DateUtils
-import androidx.activity.compose.BackHandler
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -39,18 +35,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import training.app.SessionViewModel
-import training.app.Updater
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsScreen(vm: SessionViewModel, onPickFolder: () -> Unit, onPickBackupFolder: () -> Unit) {
     BackHandler { vm.home() }
-    val context = LocalContext.current
+    val platform = vm.platform
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     NoticeEffect(vm, snackbar)
@@ -68,11 +62,13 @@ internal fun SettingsScreen(vm: SessionViewModel, onPickFolder: () -> Unit, onPi
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
             item {
                 Section("Data folder")
-                Text(vm.folder ?: "None picked", style = MaterialTheme.typography.bodyLarge)
+                Text(vm.folder?.let { platform.files(it).description } ?: "None picked", style = MaterialTheme.typography.bodyLarge)
                 Note("The folder with programs, logs and body. The app reads and writes these files directly.")
                 OutlinedButton(onClick = onPickFolder, modifier = Modifier.padding(top = 8.dp)) { Text("Change folder") }
                 Divider()
 
+                val backups = platform.backups
+                if (backups != null) {
                 Section("Backup")
                 Text(
                     "Zips the whole data folder into one file, named by date. Syncthing's old versions (.stversions) are left out.",
@@ -90,9 +86,10 @@ internal fun SettingsScreen(vm: SessionViewModel, onPickFolder: () -> Unit, onPi
                 }
                 Note(
                     if (vm.lastBackup == 0L) "No backup made yet."
-                    else "Last backup " + DateUtils.getRelativeTimeSpanString(vm.lastBackup, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS) + ".",
+                    else "Last backup " + agoText(platform.nowMillis() - vm.lastBackup) + ".",
                 )
                 Divider()
+                }
 
                 Section("Timed sets")
                 Row(
@@ -108,15 +105,15 @@ internal fun SettingsScreen(vm: SessionViewModel, onPickFolder: () -> Unit, onPi
                 }
                 Divider()
 
+                val overlay = platform.overlay
+                if (overlay != null) {
                 Section("Floating rest timer")
                 Row(
                     Modifier.fillMaxWidth().clickable {
                         val on = !vm.bubble
                         vm.toggleBubble(on)
                         // drawing over other apps needs a permission granted in system settings
-                        if (on && !Settings.canDrawOverlays(context)) {
-                            context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
-                        }
+                        if (on && !overlay.canDraw()) overlay.requestPermission()
                     }.padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -128,9 +125,11 @@ internal fun SettingsScreen(vm: SessionViewModel, onPickFolder: () -> Unit, onPi
                     Spacer(Modifier.width(12.dp))
                     Switch(checked = vm.bubble, onCheckedChange = null)
                 }
-                if (vm.bubble && !Settings.canDrawOverlays(context)) Note("Needs permission to draw over other apps: tap the switch again to grant it.")
+                if (vm.bubble && !overlay.canDraw()) Note("Needs permission to draw over other apps: tap the switch again to grant it.")
                 Divider()
+                }
 
+                if (platform.hasWidgets) {
                 Section("Widgets")
                 Text(
                     "Four widgets: Next session, Volume, Bodyweight and an Overview of all three. " +
@@ -138,14 +137,15 @@ internal fun SettingsScreen(vm: SessionViewModel, onPickFolder: () -> Unit, onPi
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Divider()
+                }
 
                 Section("App")
-                val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
-                Text("Version $version", style = MaterialTheme.typography.bodyLarge)
-                OutlinedButton(
+                Text("Version ${platform.versionName}", style = MaterialTheme.typography.bodyLarge)
+                val updater = platform.updater
+                if (updater != null) OutlinedButton(
                     onClick = {
                         scope.launch {
-                            val v = Updater.check(context, force = true)
+                            val v = updater.check(force = true)
                             snackbar.showSnackbar(if (v != null) "Version $v is available" else "The app is up to date")
                         }
                     },
@@ -170,4 +170,16 @@ private fun Note(text: String) {
 @Composable
 private fun Divider() {
     HorizontalDivider(thickness = hairline, color = lineColor(), modifier = Modifier.padding(top = 16.dp))
+}
+
+/** "5 minutes ago", "3 hours ago", "2 days ago". */
+internal fun agoText(ms: Long): String {
+    val min = ms / 60_000
+    fun n(v: Long, unit: String) = "$v $unit" + (if (v == 1L) "" else "s") + " ago"
+    return when {
+        min < 1 -> "just now"
+        min < 60 -> n(min, "minute")
+        min < 60 * 24 -> n(min / 60, "hour")
+        else -> n(min / (60 * 24), "day")
+    }
 }

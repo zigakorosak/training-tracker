@@ -161,9 +161,6 @@ class RestTimerService : Service() {
             .build()
     }
 
-    /** A running timer: ends at [endsAt] (elapsedRealtime ms). */
-    data class Timer(val endsAt: Long, val totalSeconds: Long, val label: String)
-
     companion object {
         // the countdown is quiet (the app shows it); only "rest over" alerts
         private const val CHANNEL = "timer"

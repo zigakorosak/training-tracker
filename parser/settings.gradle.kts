@@ -12,7 +12,9 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "training"
-include(":core", ":cli")
+include(":core", ":cli", ":shared")
+// screens and session logic shared by the Android and iPhone apps
+project(":shared").projectDir = file("../shared")
 
 // The Android app builds only where an Android SDK is set up (local.properties sdk.dir or ANDROID_HOME),
 // so the parser and CLI build anywhere.

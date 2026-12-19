@@ -1,0 +1,5 @@
+// Your own Apple ID signs the app (free; it then runs for 7 days before Xcode installs it again).
+// Set your team in Xcode (Signing & Capabilities), or here, and pick a bundle id no one else uses.
+TRAINING_TEAM =
+TRAINING_BUNDLE_ID = training.app.yourname
+#include? "Local.xcconfig"

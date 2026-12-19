@@ -20,19 +20,12 @@ import java.net.URL
  * Updates from the GitHub releases of the public repo: releases tagged `app-vX.Y.Z` carry `training.apk`
  * (published by scripts/release-app.sh). Android only installs one signed with the same key.
  */
-object Updater {
+object ApkUpdater {
     private const val RELEASES = "https://api.github.com/repos/zigakorosak/training-tracker/releases?per_page=20"
     private const val ASSET = "training.apk"
 
-    sealed interface State {
-        data class Available(val version: String, val url: String) : State
-        data class Downloading(val version: String, val percent: Int) : State
-        data class Installing(val version: String) : State
-        data class Failed(val version: String, val url: String, val message: String) : State
-    }
-
-    private val _state = MutableStateFlow<State?>(null)
-    val state: StateFlow<State?> = _state
+    private val _state = MutableStateFlow<Updater.State?>(null)
+    val state: StateFlow<Updater.State?> = _state
     private var checked = false
 
     fun installedVersion(context: Context): String =
@@ -43,10 +36,10 @@ object Updater {
      * Offline or rate-limited: stays quiet. Returns the newer version, or null.
      */
     suspend fun check(context: Context, force: Boolean = false): String? {
-        if (checked && !force) return (_state.value as? State.Available)?.version
+        if (checked && !force) return (_state.value as? Updater.State.Available)?.version
         checked = true
         // a download or install in progress is left alone
-        if (_state.value is State.Downloading || _state.value is State.Installing) return null
+        if (_state.value is Updater.State.Downloading || _state.value is Updater.State.Installing) return null
         val installed = installedVersion(context)
         val found = withContext(Dispatchers.IO) {
             runCatching {
@@ -70,8 +63,8 @@ object Updater {
             }.getOrNull()
         }
         if (found != null && compareVersions(found.first, installed) > 0) {
-            if (_state.value !is State.Failed || (_state.value as State.Failed).version != found.first) {
-                _state.value = State.Available(found.first, found.second)
+            if (_state.value !is Updater.State.Failed || (_state.value as Updater.State.Failed).version != found.first) {
+                _state.value = Updater.State.Available(found.first, found.second)
             }
             return found.first
         }
@@ -89,7 +82,7 @@ object Updater {
             )
             return
         }
-        _state.value = State.Downloading(version, 0)
+        _state.value = Updater.State.Downloading(version, 0)
         val result = withContext(Dispatchers.IO) {
             runCatching {
                 val installer = app.packageManager.packageInstaller
@@ -110,7 +103,7 @@ object Updater {
                                 if (n < 0) break
                                 out.write(buf, 0, n)
                                 done += n
-                                if (total > 0) _state.value = State.Downloading(version, (done * 100 / total).toInt())
+                                if (total > 0) _state.value = Updater.State.Downloading(version, (done * 100 / total).toInt())
                             }
                             session.fsync(out)
                         }
@@ -122,11 +115,11 @@ object Updater {
             }
         }
         result.exceptionOrNull()?.let { failed(version, url, it.message ?: it.toString()) }
-            ?: run { _state.value = State.Installing(version) }
+            ?: run { _state.value = Updater.State.Installing(version) }
     }
 
     internal fun failed(version: String, url: String, message: String) {
-        _state.value = State.Failed(version, url, message)
+        _state.value = Updater.State.Failed(version, url, message)
     }
 
     fun dismiss() {
@@ -157,10 +150,10 @@ class InstallResultReceiver : BroadcastReceiver() {
                 else intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let(context::startActivity)
             }
-            PackageInstaller.STATUS_SUCCESS -> Updater.dismiss() // normally the process is replaced before this
+            PackageInstaller.STATUS_SUCCESS -> ApkUpdater.dismiss() // normally the process is replaced before this
             else -> {
                 val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "status $status"
-                Updater.failed(version, url, if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
+                ApkUpdater.failed(version, url, if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
                     // Samsung's Auto Blocker cancels installs from outside the stores without saying so
                     "cancelled (on Samsung, turn off Auto Blocker in Settings → Security and privacy, then Retry)"
                 } else message)

@@ -59,7 +59,6 @@ import training.syntax.bodySeries
 import training.syntax.bodyUnit
 import training.syntax.fmtNum
 import training.syntax.isBodyColumn
-import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -103,7 +102,7 @@ internal fun BodyPage(vm: SessionViewModel, ws: Workspace) {
         return
     }
     val series = all.firstOrNull { it.name == vm.bodyMetric } ?: all.first()
-    val now = LocalDate.now().let { Day(it.year, it.monthValue, it.dayOfMonth) }
+    val now = vm.platform.today()
     val from = if (vm.bodyMonths == 0) null else now.plusMonths(-vm.bodyMonths.toLong())
     val pts = series.points.filter { from == null || it.first >= from }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant

@@ -17,6 +17,9 @@ kotlin {
         generateTypeScriptDefinitions()
         compilerOptions { target.set("es2015") }
     }
+    // iPhone app (../../shared, ../../ios); klibs build on any host, linking needs a Mac
+    iosArm64()
+    iosSimulatorArm64()
     sourceSets {
         commonTest.dependencies { implementation(kotlin("test")) }
     }

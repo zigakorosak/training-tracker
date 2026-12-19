@@ -1,11 +1,9 @@
 package training.app
 
-import android.app.Application
-import android.os.Environment
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,10 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import training.syntax.*
-import java.io.File
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
+import kotlin.math.round
 
 /** One set as shown on screen: what was lifted and done, as text the log syntax understands. */
 data class SetEntry(val load: String, val value: String, val done: Boolean = false)
@@ -114,8 +109,8 @@ sealed interface Screen {
     ) : Screen
 }
 
-class SessionViewModel(app: Application) : AndroidViewModel(app) {
-    private val prefs = Prefs(app)
+class SessionViewModel(val platform: Platform) : ViewModel() {
+    private val prefs = Prefs(platform.store).also { Env.platform = platform }
     private val _screen = MutableStateFlow<Screen>(Screen.Loading)
     val screen: StateFlow<Screen> = _screen
 
@@ -146,7 +141,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     /** First start resumes today's unfinished session; after that it shows the program list. */
     fun start() {
         when {
-            !Environment.isExternalStorageManager() -> _screen.value = Screen.NeedPermission
+            platform.needsFilePermission() -> _screen.value = Screen.NeedPermission
             prefs.folder == null -> _screen.value = Screen.PickFolder
             else -> home(resume = !resumed).also { resumed = true }
         }
@@ -154,13 +149,11 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun readWorkspace(): Workspace? {
         val folder = prefs.folder ?: run { _screen.value = Screen.PickFolder; return null }
-        val result = withContext(Dispatchers.IO) {
+        val result = withContext(platform.io) {
             runCatching {
-                val dir = File(folder)
-                require(File(dir, "logs").isDirectory || File(dir, "programs").isDirectory) {
-                    "There is no logs or programs folder in $folder"
-                }
-                val all = DataFolder(dir).readAll()
+                val dir = DataFolder(platform.files(folder))
+                require(dir.looksRight()) { "There is no logs or programs folder in ${dir.files.description}" }
+                val all = dir.readAll()
                 all to Workspace.load(all)
             }
         }
@@ -183,14 +176,14 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     fun selectProgram(file: String) {
         prefs.program = file
         (_screen.value as? Screen.Home)?.let { _screen.value = it.copy(selected = file, message = null, maxesHint = false) }
-        BaseWidget.refreshAll(getApplication())
+        platform.refreshWidgets()
     }
 
     /** Where a widget tap leads: the session, the volume page, the bodyweight dialog or home. */
     fun openFrom(target: String) {
         resumed = true
         when {
-            !Environment.isExternalStorageManager() -> _screen.value = Screen.NeedPermission
+            platform.needsFilePermission() -> _screen.value = Screen.NeedPermission
             prefs.folder == null -> _screen.value = Screen.PickFolder
             // a session in progress is resumed, whichever program it belongs to; else the selected program
             target == TARGET_SESSION -> viewModelScope.launch {
@@ -209,7 +202,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     fun openSettings() { _screen.value = Screen.Settings }
 
     private var backupPath by mutableStateOf(prefs.backupFolder)
-    val backupFolder: String get() = backupPath ?: defaultBackupFolder().path
+    val backupFolder: String get() = backupPath ?: platform.backups?.defaultFolder() ?: ""
     val backupIsDefault: Boolean get() = backupPath == null
     var lastBackup by mutableStateOf(prefs.lastBackup)
         private set
@@ -232,17 +225,16 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         if (backingUp) return
         backingUp = true
         viewModelScope.launch {
-            val dest = File(backupFolder)
-            val result = withContext(Dispatchers.IO) { runCatching { DataFolder(File(folder)).backup(dest, today()) } }
+            val backups = platform.backups ?: return@launch run { backingUp = false }
+            val dest = backupFolder
+            val result = withContext(platform.io) { runCatching { backups.backup(folder, dest, today()) } }
             backingUp = false
             notice = result.fold(
-                { f -> prefs.lastBackup = System.currentTimeMillis(); lastBackup = prefs.lastBackup; "Backup saved: ${f.name} (${sizeText(f.length())}) in ${dest.name}" },
+                { (name, size) -> prefs.lastBackup = platform.nowMillis(); lastBackup = prefs.lastBackup; "Backup saved: $name (${sizeText(size)}) in ${backups.folderName(dest)}" },
                 { "Backup failed: ${it.message}" },
             )
         }
     }
-
-    private fun defaultBackupFolder() = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
 
     /** Pull to refresh on the home screen: reads the folder again (new or changed files). */
     suspend fun refreshHome() = showHome()
@@ -308,8 +300,8 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val rel = combinedLogPath(from, to)
             val text = withContext(Dispatchers.Default) { combinedLog(ws, files, from, to, today()) }
-            val ok = withContext(Dispatchers.IO) {
-                runCatching { File(folder, rel).apply { parentFile?.mkdirs() }.writeText(text) }.isSuccess
+            val ok = withContext(platform.io) {
+                runCatching { platform.files(folder).write(rel, text) }.isSuccess
             }
             if (ok) done(rel, text)
         }
@@ -331,7 +323,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         start()
     }
 
-    private fun today(): Day = LocalDate.now().let { Day(it.year, it.monthValue, it.dayOfMonth) }
+    private fun today(): Day = platform.today()
 
     /** Reads the folder, resolves the next session (or [session] if given) and restores a draft of it. */
     fun load(session: String? = null, message: String? = null) {
@@ -352,7 +344,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
             val lines = restored ?: next.lines.map { defaultState(it) }
             skipped = emptyList(); lastDone = null
             // the clock belongs to the draft: none (or yesterday's) means no workout is on
-            if (restored == null) clearWorkout() else prefs.workoutStart?.let { WorkoutClock.show(getApplication(), it) }
+            if (restored == null) clearWorkout() else prefs.workoutStart?.let { platform.showWorkoutClock(it) }
             val names = prog.mesos.getOrNull(next.position.meso - 1)?.sessions?.map { it.name } ?: emptyList()
             _screen.value = Screen.Session(next, lines, names, ws.diagnostics, message)
         }
@@ -450,7 +442,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         lastDone = if (nowDone) Step(line, set) else null
         if (!nowDone) return
         markStarted()
-        prefs.lastSetAt = System.currentTimeMillis()
+        prefs.lastSetAt = platform.nowMillis()
         // the last set of the workout: nothing left to rest for
         val after = _screen.value as? Screen.Session ?: return
         val lastSet = after.lines.all { l -> l.sets.all { it.done } }
@@ -470,7 +462,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         // a timed set (2x15s) counts the set down first, then the rest
         val work = if (timedSets) setSeconds(p, s.lines[line].sets[set].value, set) else null
         when {
-            work != null -> RestTimerService.start(getApplication(), work, "${p.name}: set ${set + 1}", rest)
+            work != null -> platform.timer.start(work, "${p.name}: set ${set + 1}", rest)
             rest != null -> startTimer(rest.first, rest.second)
         }
     }
@@ -505,29 +497,29 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     /** The workout starts with the first thing done: a set marked done or a timer started. */
     private fun markStarted() {
         if (prefs.workoutStart != null) return
-        val now = System.currentTimeMillis()
+        val now = platform.nowMillis()
         prefs.workoutStart = now
         workoutStart = now
-        WorkoutClock.show(getApplication(), now)
+        platform.showWorkoutClock(now)
     }
 
     private fun clearWorkout() {
         prefs.workoutStart = null; prefs.lastSetAt = null; prefs.stopwatch = null
         workoutStart = null; stopwatch = null
-        WorkoutClock.cancel(getApplication())
+        platform.cancelWorkoutClock()
     }
 
     /** First set (or timer) to last set marked done, as clock times for the log header; null if no set was done. */
     private fun workoutTime(): SessionTime? {
         val start = prefs.workoutStart ?: return null
         val end = prefs.lastSetAt ?: return null
-        fun clock(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).let { it.hour * 60 + it.minute }
+        fun clock(ms: Long) = platform.minuteOfDay(ms)
         return SessionTime(clock(start), clock(end))
     }
 
     fun startStopwatch(line: Int, set: Int) {
         markStarted()
-        val sw = Stopwatch(line, set, System.currentTimeMillis())
+        val sw = Stopwatch(line, set, platform.nowMillis())
         prefs.stopwatch = "${sw.line},${sw.set},${sw.start}"
         stopwatch = sw
     }
@@ -539,14 +531,14 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         prefs.stopwatch = null
         stopwatch = null
         val e = s.lines.getOrNull(sw.line)?.sets?.getOrNull(sw.set) ?: return
-        val secs = ((System.currentTimeMillis() - sw.start) / 1000).coerceAtLeast(1)
+        val secs = ((platform.nowMillis() - sw.start) / 1000).coerceAtLeast(1)
         val unit = (s.next.lines[sw.line].sets?.targetFor(sw.set) as? Target.OpenTimed)?.unit
-        val value = if (unit == "s") "${secs}s" else "${Math.round(secs / 60.0).coerceAtLeast(1)}min"
+        val value = if (unit == "s") "${secs}s" else "${round(secs / 60.0).toLong().coerceAtLeast(1)}min"
         complete(sw.line, sw.set, e.load, value)
     }
 
-    fun startTimer(seconds: Long, label: String) = RestTimerService.start(getApplication(), seconds, label)
-    fun stopTimer() = RestTimerService.stop(getApplication())
+    fun startTimer(seconds: Long, label: String) = platform.timer.start(seconds, label)
+    fun stopTimer() = platform.timer.stop()
 
     // ---- results --------------------------------------------------------------------------------
 
@@ -602,11 +594,11 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         val folder = prefs.folder ?: return
         val date = today()
         viewModelScope.launch {
-            val saved = withContext(Dispatchers.IO) {
-                runCatching { DataFolder(File(folder)).writeLog(date, "# $date ${card.session} #skipped") }
+            val saved = withContext(platform.io) {
+                runCatching { DataFolder(platform.files(folder)).writeLog(date, "# $date ${card.session} #skipped") }
             }
             saved.onSuccess {
-                BaseWidget.refreshAll(getApplication())
+                platform.refreshWidgets()
                 home(message = "Skipped ${card.session}")
             }.onFailure { home(message = "Could not save: ${it.message}") }
         }
@@ -619,13 +611,13 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         val text = renderSession(next, results(s), time = workoutTime())
         val wave = workspace?.let { ws -> endsWave(Resolver(ws, s.next.program), s.next) } == true
         viewModelScope.launch {
-            val saved = withContext(Dispatchers.IO) { runCatching { DataFolder(File(folder)).writeLog(s.next.date, text) } }
+            val saved = withContext(platform.io) { runCatching { DataFolder(platform.files(folder)).writeLog(s.next.date, text) } }
             saved.onSuccess {
                 prefs.draft = null
                 stopTimer()
                 clearWorkout()
-                BaseWidget.refreshAll(getApplication())
-                home(message = if (wave) "Saved logs/${it.name}. That was the last session of the wave" else "Saved logs/${it.name}", maxesHint = wave)
+                platform.refreshWidgets()
+                home(message = if (wave) "Saved logs/$it. That was the last session of the wave" else "Saved logs/$it", maxesHint = wave)
             }.onFailure {
                 _screen.value = s.copy(message = "Could not save: ${it.message}")
             }
@@ -643,7 +635,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         val used = l.sets.firstOrNull { it.done }?.load?.trim()?.toDoubleOrNull() ?: return null
         // `p2` steps two jumps at a time, a steps cycle several: the jump is one of them
         val step = (used - last) / choose.jumpsPerStep
-        return if (step > 0) Math.round(step * 100) / 100.0 else null
+        return if (step > 0) round(step * 100) / 100.0 else null
     }
 
     // ---- maxes, bodyweight, floating timer --------------------------------------------------------
@@ -669,8 +661,8 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         val s = _screen.value as? Screen.Maxes ?: return
         val line = "!max $name @${fmtNum(max)}" + (tm?.let { " tm${fmtNum(it)}%" } ?: "")
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) { runCatching { DataFolder(File(folder)).appendToLog(today(), settingsBlock(today(), listOf(line))) }.isSuccess }
-            if (ok) BaseWidget.refreshAll(getApplication())
+            val ok = withContext(platform.io) { runCatching { DataFolder(platform.files(folder)).appendToLog(today(), settingsBlock(today(), listOf(line))) }.isSuccess }
+            if (ok) platform.refreshWidgets()
             openMaxes(s.programFile)
         }
     }
@@ -688,13 +680,13 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         val date = today()
         val history = _screen.value as? Screen.History
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) {
+            val ok = withContext(platform.io) {
                 runCatching {
-                    val f = DataFolder(File(folder))
+                    val f = DataFolder(platform.files(folder))
                     f.writeBody(date.year, addBodyEntry(f.readBody(date.year), date, values))
                 }.isSuccess
             }
-            if (ok) BaseWidget.refreshAll(getApplication())
+            if (ok) platform.refreshWidgets()
             val text = if (!ok) "Could not save the body log" else "Saved " + values.entries.joinToString(", ") { (k, v) ->
                 val unit = bodyUnit(k)
                 bodyLabel(k).lowercase() + " " + fmtNum(v) + if (unit.isEmpty()) "" else " $unit"
@@ -794,7 +786,7 @@ const val TARGET_VOLUME = "volume"
 const val TARGET_BODYWEIGHT = "bodyweight"
 
 fun sizeText(bytes: Long): String = when {
-    bytes >= 1 shl 20 -> "%.1f MB".format(bytes / 1048576.0)
+    bytes >= 1 shl 20 -> "${round(bytes / 104857.6) / 10} MB"
     else -> "${(bytes + 1023) / 1024} KB"
 }
 

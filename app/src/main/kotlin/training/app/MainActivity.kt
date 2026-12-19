@@ -11,18 +11,22 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import training.app.ui.App
 import training.app.ui.AppTheme
 
 class MainActivity : ComponentActivity() {
-    private val vm: SessionViewModel by viewModels()
+    private val vm: SessionViewModel by viewModels {
+        viewModelFactory { initializer { SessionViewModel(AndroidPlatform(application)) } }
+    }
 
     private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        uri?.let { DataFolder.pathFromTreeUri(it) }?.let { vm.folderPicked(it) }
+        uri?.let { TreeUri.pathFromTreeUri(it) }?.let { vm.folderPicked(it) }
     }
 
     private val pickBackupFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        uri?.let { DataFolder.pathFromTreeUri(it) }?.let { vm.backupFolderPicked(it) }
+        uri?.let { TreeUri.pathFromTreeUri(it) }?.let { vm.backupFolderPicked(it) }
     }
 
     /** Where a widget tap asked to go; handled in onResume, after onCreate or onNewIntent. */
@@ -32,13 +36,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        MainActivityRef.set(this)
         if (savedInstanceState == null) target = intent?.getStringExtra(EXTRA_OPEN)
         enableEdgeToEdge()
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         setContent {
-            AppTheme {
+            AppTheme(dynamic = { dynamicColors(this, it) }) {
                 App(
                     vm = vm,
                     onPickFolder = { pickFolder.launch(null) },
@@ -51,6 +56,11 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onDestroy() {
+        if (MainActivityRef.get() == this) MainActivityRef.set(null)
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

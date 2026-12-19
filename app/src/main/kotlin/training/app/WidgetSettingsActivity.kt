@@ -72,14 +72,14 @@ class WidgetSettingsActivity : ComponentActivity() {
         val hasBody = provider == BodyweightWidget::class.java.name || provider == OverviewWidget::class.java.name
         enableEdgeToEdge()
         setContent {
-            AppTheme {
+            AppTheme(dynamic = { dynamicColors(this, it) }) {
                 var background by remember { mutableStateOf(prefs.widgetBackground(id)) }
                 var opacity by remember { mutableIntStateOf(prefs.widgetOpacity(id)) }
                 val body = remember { mutableStateListOf<String>().apply { addAll(prefs.widgetBody(id)) } }
                 var measurements by remember { mutableStateOf<List<BodySeries>>(emptyList()) }
                 if (hasBody) LaunchedEffect(Unit) {
                     measurements = withContext(Dispatchers.IO) {
-                        runCatching { bodySeries(Workspace.load(DataFolder(File(prefs.folder!!)).readAll())) }.getOrDefault(emptyList())
+                        runCatching { bodySeries(Workspace.load(dataFolder(prefs.folder!!).readAll())) }.getOrDefault(emptyList())
                     }
                 }
                 fun apply() { prefs.setWidget(id, background, opacity); prefs.setWidgetBody(id, body); BaseWidget.refreshAll(this) }

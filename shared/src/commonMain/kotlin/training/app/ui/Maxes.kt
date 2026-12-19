@@ -1,6 +1,6 @@
 package training.app.ui
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -91,7 +91,7 @@ internal fun MaxesScreen(vm: SessionViewModel, s: Screen.Maxes) {
                             Text(m.name, fontWeight = FontWeight.SemiBold)
                             val sub = buildList {
                                 m.tm?.let { add("training max ${fmtNum(it)}%") }
-                                s.recentBest[m.name]?.let { add("best e1RM in 8 weeks ${fmtNum(Math.round(it).toDouble())} kg") }
+                                s.recentBest[m.name]?.let { add("best e1RM in 8 weeks ${fmtNum(kotlin.math.round(it))} kg") }
                                 if (m.fromProgram) add("set in the program file")
                             }
                             if (sub.isNotEmpty()) Text(
