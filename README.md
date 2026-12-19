@@ -34,9 +34,10 @@ The next session works out the weight and reps from that. The full syntax is in 
 | --- | --- | --- |
 | Android app | Logging at the gym: the next session with every weight, set by set entry, rest timer, history, volume and combined logs | [app/](app/README.md) |
 | Obsidian plugin | The next session, a log to fill in (by hand or in a form), history, volume, body charts and combined logs inside Obsidian, on desktop, Android and iPhone | [obsidian/](obsidian/README.md) |
+| iPhone app | The Android app's screens on iPhone, built yourself on a Mac with your own Apple ID | [ios/](ios/README.md) |
 | Command line | The same checks and views in a terminal | [parser/](parser/README.md) |
 
-All three use one parser, written in Kotlin Multiplatform, so they always agree on what a file means.
+All of them use one parser, written in Kotlin Multiplatform, so they always agree on what a file means.
 
 ## Your data folder
 
@@ -79,7 +80,8 @@ trening --dir ../examples combined       # every session in one file
 - [app/README.md](app/README.md): the Android app, how to install it and how releases work.
 - [obsidian/README.md](obsidian/README.md): the Obsidian plugin.
 - [parser/README.md](parser/README.md): the parser, the command line tool and how to build them.
-- [docs/ios-notes.md](docs/ios-notes.md): research for an iPhone app (on hold).
+- [ios/README.md](ios/README.md): the iPhone app, how to build and install it.
+- [docs/ios-notes.md](docs/ios-notes.md): research and plan for the iPhone app.
 
 ## Status
 
@@ -88,10 +90,10 @@ Working:
 - the parser and command line tool;
 - next-session progression with deloads;
 - the Android app (v0.11): sessions, rest timer with a floating countdown, history, volume by day, week or month, combined logs, maxes, body log with charts of bodyweight, waist and any other measurement, four home-screen widgets, backups;
-- the Obsidian plugin (v0.6).
+- the Obsidian plugin (v0.6);
+- the iPhone app (new, not yet tried on a phone).
 
 Ideas, not being worked on:
-- an iPhone app (on hold);
 - a coach mode: a separate mode for an in-person coach running several clients.
 
 All data in `examples/` is made up.

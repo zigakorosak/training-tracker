@@ -1,6 +1,8 @@
 # iPhone: research and plan
 
-**Status:** not started. Work on this begins once the Android app is complete. Researched in December 2026.
+**Status:** started 2026-12-19. Build and install: [ios/README.md](../ios/README.md). Researched in December 2026.
+
+Done: shared screens (`shared/`), iOS platform code, Xcode project (XcodeGen), GitHub Actions build. You build it on a Mac and sign it with your own free Apple ID; no paid developer account.
 
 Until then, the [Obsidian plugin](../obsidian/README.md) already works on iPhone, inside the Obsidian app, with no Apple account needed.
 
