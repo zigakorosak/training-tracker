@@ -7,7 +7,7 @@ The iPhone app is the Android app's screens and logic (`../shared/`), built for 
 - A Mac with Xcode (free, from the App Store).
 - Java 21: `brew install openjdk@21`, or any JDK 21.
 - XcodeGen, which makes the Xcode project: `brew install xcodegen`.
-- An iPhone with iOS 17 or later, and a USB cable (the first time).
+- An iPhone with iOS 18.5 or later, and a USB cable (the first time).
 
 ## Build and install
 
