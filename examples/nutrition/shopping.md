@@ -1,0 +1,3 @@
+- [ ] Chicken breast @600g
+- [x] Quark @500g
+- [ ] Kitchen paper

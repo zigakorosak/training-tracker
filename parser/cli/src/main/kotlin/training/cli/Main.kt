@@ -24,7 +24,7 @@ commands:
       --to YYYY-MM-DD   last day (default: last logged day)
       --run N           the range of run N from `runs`
       --write           write it to generated/log-FROM-to-TO.md instead of printing it
-"""
+""" + FOOD_USAGE
 
 fun readDir(dir: File): Map<String, String> = buildMap {
         dir.resolve("logs").walkTopDown().onEnter { !it.name.equals(IGNORE_FOLDER, ignoreCase = true) }.filter { it.isFile }.forEach { put("logs/" + it.relativeTo(dir.resolve("logs")).invariantSeparatorsPath, it.readText()) }
@@ -43,6 +43,7 @@ fun main(argv: Array<String>) {
         args.removeAt(di); args.removeAt(di)
     }
     if (args.isEmpty() || args[0] in setOf("-h", "--help", "help")) { print(USAGE); return }
+    if (args[0] == "food") return food(dir, args.drop(1))
     if (!dir.resolve("logs").isDirectory) { System.err.println("no logs/ folder in ${dir.absolutePath}"); exitProcess(2) }
     val files = readDir(dir)
     val ws = Workspace.load(files)
