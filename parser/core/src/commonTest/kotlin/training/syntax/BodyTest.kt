@@ -31,4 +31,14 @@ class BodyTest {
         assertEquals(listOf(Day(2026, 12, 1) to 50.0, Day(2026, 12, 3) to 53.0), s[2].points)
         assertEquals("Bodyweight", s[0].label)
     }
+
+    @Test fun keepsDecimalsUsedBefore() {
+        val d = Day(2026, 12, 13)
+        val old = "# bw waist\n1208 79.5 88\n1210 80.25 87.5"
+        assertEquals("$old\n1213 80.00 88.0\n", addBodyEntry(old, d, mapOf("bw" to 80.0, "waist" to 88.0)))
+        assertEquals("$old\n1213 80.50\n", addBodyEntry(old, d, mapOf("bw" to 80.5)))
+        val jan = Day(2027, 1, 1)
+        assertEquals("0101 80.00\n", addBodyEntry(null, jan, mapOf("bw" to 80.0), previous = old))
+        assertEquals("0101 80\n", addBodyEntry(null, jan, mapOf("bw" to 80.0)))
+    }
 }

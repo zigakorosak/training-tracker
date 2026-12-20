@@ -691,7 +691,8 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
             val ok = withContext(Dispatchers.IO) {
                 runCatching {
                     val f = DataFolder(File(folder))
-                    f.writeBody(date.year, addBodyEntry(f.readBody(date.year), date, values))
+                    // last year's file sets the decimals for the first entry of a year
+                    f.writeBody(date.year, addBodyEntry(f.readBody(date.year), date, values, previous = f.readBody(date.year - 1)))
                 }.isSuccess
             }
             if (ok) BaseWidget.refreshAll(getApplication())

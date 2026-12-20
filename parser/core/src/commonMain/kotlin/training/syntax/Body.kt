@@ -39,8 +39,10 @@ fun bodySeries(ws: Workspace, weightUnit: String = "kg"): List<BodySeries> {
  * and adds it, so earlier lines read the same. Missing values in the middle are `-`, trailing ones left off.
  * Only the given values are written: the parser takes the last value per measurement per day, so an
  * earlier line the same day keeps its other values.
+ * Each value gets as many decimals as that measurement has had before (80 -> `80.0` after `79.5`),
+ * looked up in [text], then in [previous] (last year's file, for the first entry of a year).
  */
-fun addBodyEntry(text: String?, date: Day, values: Map<String, Double>): String {
+fun addBodyEntry(text: String?, date: Day, values: Map<String, Double>, previous: String? = null): String {
     require(values.isNotEmpty()) { "no values" }
     val want = values.mapKeys { it.key.lowercase() }
     val columns = text?.replace("\r\n", "\n")?.split('\n')?.map { it.trim() }?.lastOrNull { it.startsWith("# ") }
@@ -50,10 +52,40 @@ fun addBodyEntry(text: String?, date: Day, values: Map<String, Double>): String 
     val header = if (added.isEmpty()) "" else "# " + all.joinToString(" ") + "\n"
     val last = all.indexOfLast { it in want }
     val mmdd = date.month.toString().padStart(2, '0') + date.day.toString().padStart(2, '0')
-    val line = (listOf(mmdd) + all.take(last + 1).map { c -> want[c]?.let { fmtNum(it) } ?: "-" }).joinToString(" ")
+    val used = bodyDecimals(previous) + bodyDecimals(text)
+    val line = (listOf(mmdd) + all.take(last + 1).map { c -> want[c]?.let { fmtDecimals(it, used[c] ?: 0) } ?: "-" }).joinToString(" ")
     val base = text?.trimEnd()?.let { if (it.isEmpty()) "" else it + "\n" } ?: ""
     return base + header + line + "\n"
 }
 
 /** True for a name usable as a body log column: a letter, then letters or digits. */
 fun isBodyColumn(name: String): Boolean = Regex("""^[a-zA-Z][a-zA-Z0-9]*$""").matches(name)
+
+private val plainNumber = Regex("""^\d+(?:\.(\d+))?$""")
+
+/** The most decimals each column of a body log text has used, by column name. */
+internal fun bodyDecimals(text: String?): Map<String, Int> {
+    val most = mutableMapOf<String, Int>()
+    var columns = listOf("bw", "waist")
+    for (raw in text?.split('\n') ?: emptyList()) {
+        val t = raw.trim()
+        if (t.startsWith("# ")) { columns = t.substring(2).trim().split(Regex("""\s+""")).map { it.lowercase() }; continue }
+        val words = t.split(Regex("""\s+"""))
+        if (words.size < 2 || !Regex("""^\d{4}$""").matches(words[0])) continue
+        words.drop(1).forEachIndexed { i, w ->
+            val c = columns.getOrNull(i) ?: return@forEachIndexed
+            val m = plainNumber.matchEntire(w) ?: return@forEachIndexed
+            val d = m.groupValues[1].length
+            if (d > (most[c] ?: 0)) most[c] = d
+        }
+    }
+    return most
+}
+
+/** [v] with at least [decimals] decimals (`80` -> `80.0`), never cutting the ones it has. */
+internal fun fmtDecimals(v: Double, decimals: Int): String {
+    val s = fmtNum(v)
+    val has = s.substringAfter('.', "").length
+    if (decimals <= has) return s
+    return (if ('.' in s) s else "$s.") + "0".repeat(decimals - has)
+}

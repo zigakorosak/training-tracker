@@ -20,7 +20,7 @@ class StateTest {
     @Test fun bodyweightGoesInTheBwColumn() {
         val d = Day.parse("2026-12-13")!!
         assertEquals("1213 80.5\n", addBodyweight(null, d, 80.5))
-        assertEquals("# bw waist\n1208 80.4 88\n1213 80\n", addBodyweight("# bw waist\n1208 80.4 88\n\n", d, 80.0))
+        assertEquals("# bw waist\n1208 80.4 88\n1213 80.0\n", addBodyweight("# bw waist\n1208 80.4 88\n\n", d, 80.0))
         assertEquals("# waist bw\n1208 88 80\n1213 - 81\n", addBodyweight("# waist bw\n1208 88 80", d, 81.0))
         assertEquals("# waist\n1208 88\n# waist bw\n1213 - 81\n", addBodyweight("# waist\n1208 88", d, 81.0))
         val parsed = parseBodyLog(addBodyweight("# waist bw\n1208 88 80", d, 81.0), "body/bw-2026.md", 2026)
