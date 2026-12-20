@@ -202,6 +202,15 @@ class ResolverTest {
         assertFalse(fullHit(warm), text)
     }
 
+    @Test fun inheritedOpenTimed() {
+        val prog = "---\nrotation: [A]\n---\n### A\nA. Push-up @bw 3x10\nA. Plank @bw x?s\n"
+        val w = Workspace.load(mapOf("programs/p.md" to prog))
+        assertEquals(emptyList(), w.diagnostics)
+        val plank = Resolver(w, w.programs.single()).next(Day(2026, 2, 1)).lines.single { it.name == "Plank" }
+        assertEquals(3, plank.sets?.count, plank.toString())
+        assertEquals(listOf<Target>(Target.OpenTimed("s")), plank.sets!!.targets)
+    }
+
     @Test fun sessionTimeInProgressAndBad() {
         assertEquals(SessionTime(17 * 60 + 5, null), parseLog("# 2026-02-01 17:05 A", "t").value.single().time)
         val bad = parseLog("# 2026-02-01 25:05-26:00 A", "t")
