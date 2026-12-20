@@ -120,6 +120,13 @@ A. Back Squat @100 3x5 r3min t30X1 j2.5 // comment
 - Consecutive lines with the same letter form a superset; three or more form a giant set.
 - The letter is optional: a line without one stands on its own, as a warm-up usually does (`Warm-up 1x?min nocount`).
 - Sets alternate within the group; rest after a round comes from the last line in the group.
+- Only the first line of a superset needs the set count. The lines after it can start at `x` (`x10`), which takes the count from the line above:
+
+```
+A. Bench Press @60 3x8
+A. Row @50 x10
+```
+
 - The same exercise twice under one letter is also a superset, which gives drop sets:
 
 ```
