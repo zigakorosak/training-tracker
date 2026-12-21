@@ -39,6 +39,10 @@ class NextView(
     val lines: Array<LineView>,
     /** The session as a log block to fill in, as the app would write it before results. */
     val logText: String,
+    /** Every session of this meso, to train another one instead. */
+    val sessions: Array<String>,
+    /** The session the program has up next (differs from [session] when another one was chosen). */
+    val due: String,
 )
 
 class ExerciseInfo(val name: String, val last: String, val sessions: Int, val bestE1rm: Double)
@@ -103,10 +107,20 @@ class TrainingData(paths: Array<String>, texts: Array<String>) {
     }
 
     /** Next session of [programFile] on [date] (YYYY-MM-DD); null for an unknown program or date. */
-    fun next(programFile: String, date: String): NextView? {
+    fun next(programFile: String, date: String): NextView? = nextAs(programFile, date, "")
+
+    /**
+     * Like [next], with [session] (a session of the same meso; "" for the one due) in place of the one
+     * due: same meso and micro, its own weights.
+     */
+    fun nextAs(programFile: String, date: String, session: String): NextView? {
         val program = ws.programs.firstOrNull { it.file == programFile } ?: return null
         val day = Day.parse(date) ?: return null
-        val n = Resolver(ws, program).next(day)
+        val resolver = Resolver(ws, program)
+        val due = resolver.nextPosition(day).first
+        val names = program.mesos.getOrNull(due.meso - 1)?.sessions?.map { it.name } ?: emptyList()
+        val chosen = names.firstOrNull { it.equals(session, ignoreCase = true) }
+        val n = if (chosen == null || chosen.equals(due.session, ignoreCase = true)) resolver.next(day) else resolver.next(day, due.copy(session = chosen))
         val lines = n.lines.map { p ->
             val (load, how) = when (val l = p.load) {
                 is ResolvedLoad.Value -> l.kg.joinToString(" / ") { fmtNum(it) } + " kg" to l.how
@@ -144,6 +158,8 @@ class TrainingData(paths: Array<String>, texts: Array<String>) {
             notes = n.notes.toTypedArray(),
             lines = lines.toTypedArray(),
             logText = renderSession(n, n.lines.map { templateResult(it) }),
+            sessions = names.toTypedArray(),
+            due = due.session,
         )
     }
 

@@ -8,6 +8,8 @@ Open it with the dumbbell icon in the ribbon or the command **Open training view
 
 **Next:**
 - Shows the next session of a program: each weight and where it came from ("+2.5 from 80"), sets, rest, the last result and notes.
+- **Another session:** the session name is a dropdown with every session of the current meso; pick one to train it instead of the one due. It keeps the same meso and week, with that session's own weights.
+- **Skip:** writes today's log with only the session's header (`# DATE SESSION #skipped`), so the program moves on and no weights change, as the app's Skip does.
 - Lines of a superset share a box, and with several programs a dropdown picks one.
 - **Create today's log** writes `logs/YYYY-MM-DD.md` with every line and weight ready. Fill in the `[ ]` as you go, for example `[@82.5 6,6,5]`.
 - If today's file exists, the session is added to it. If the session is already there, the file just opens.

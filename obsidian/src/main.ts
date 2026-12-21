@@ -158,10 +158,13 @@ export default class TrainingPlugin extends Plugin {
   }
 
   /** Writes the next session as a log block to fill in: logs/DATE.md, added to the end if that file exists. */
+  /** The session chosen in the Next tab instead of the one due ("" = the one due); not kept between restarts. */
+  chosen = ''
+
   async createLog() {
     const d = await this.data()
     const program = await this.program()
-    const next = program ? d.next(program, this.today()) : null
+    const next = program ? d.nextAs(program, this.today(), this.chosen) : null
     if (!next) { new Notice('No program found in programs/'); return }
     const path = this.vaultPath(`logs/${next.date}.md`)
     const existing = this.app.vault.getAbstractFileByPath(path)
@@ -179,6 +182,7 @@ export default class TrainingPlugin extends Plugin {
       if (!this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder)
       file = await this.app.vault.create(path, next.logText)
     }
+    this.chosen = ''
     if (this.settings.form) {
       await this.openView('log', file.path)
       new Notice(`${next.session}: enter each set as you go, then Save`)
@@ -186,6 +190,30 @@ export default class TrainingPlugin extends Plugin {
     }
     await this.app.workspace.getLeaf(false).openFile(file)
     new Notice(`${next.session}: fill in the [ ] on each line as you go`)
+  }
+
+  /**
+   * Skips the session shown without training: a log with only its header (a header with no exercise
+   * lines marks the session as done), so the program moves on and no weights change.
+   */
+  async skipSession() {
+    const d = await this.data()
+    const program = await this.program()
+    const next = program ? d.nextAs(program, this.today(), this.chosen) : null
+    if (!next) { new Notice('No program found in programs/'); return }
+    const header = `# ${next.date} ${next.session} #skipped`
+    const path = this.vaultPath(`logs/${next.date}.md`)
+    const existing = this.app.vault.getAbstractFileByPath(path)
+    if (existing instanceof TFile) {
+      const old = await this.app.vault.read(existing)
+      await this.app.vault.modify(existing, old.replace(/\s*$/, '') + '\n\n' + header + '\n')
+    } else {
+      const folder = this.vaultPath('logs')
+      if (!this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder)
+      await this.app.vault.create(path, header + '\n')
+    }
+    this.chosen = ''
+    new Notice(`Skipped ${next.session}`)
   }
 
   /** Asks for a date range (with program runs to pick from) and writes generated/log-FROM-to-TO.md. */
@@ -277,14 +305,19 @@ class TrainingView extends ItemView {
     if (programs.length > 1) {
       const pick = el.createEl('select', { cls: 'dropdown training-program' })
       for (const p of programs) pick.createEl('option', { text: p.name, value: p.file }).selected = p.file === current
-      pick.onchange = async () => { this.plugin.settings.program = pick.value; await this.plugin.saveSettings(); this.render() }
+      pick.onchange = async () => { this.plugin.settings.program = pick.value; this.plugin.chosen = ''; await this.plugin.saveSettings(); this.render() }
     }
-    const n = current ? d.next(current, this.plugin.today()) : null
+    const n = current ? d.nextAs(current, this.plugin.today(), this.plugin.chosen) : null
     if (!n) return
     const head = el.createDiv('training-head')
     head.createDiv({ text: 'NEXT', cls: 'training-label' })
     const title = head.createDiv('training-title')
-    title.createSpan({ text: n.session })
+    if (n.sessions.length > 1) {
+      // train another session of this meso instead of the one due
+      const pick = title.createEl('select', { cls: 'dropdown training-session' })
+      for (const name of n.sessions) pick.createEl('option', { text: name === n.due ? name : `${name} (instead of ${n.due})`, value: name }).selected = name === n.session
+      pick.onchange = () => { this.plugin.chosen = pick.value === n.due ? '' : pick.value; this.render() }
+    } else title.createSpan({ text: n.session })
     if (n.deload) title.createSpan({ text: 'Deload', cls: 'training-pill' })
     head.createDiv({ text: `${n.program} · meso ${n.meso}, week ${n.micro}`, cls: 'training-muted' })
     for (const note of n.notes) el.createDiv({ text: note, cls: 'training-muted training-note' })
@@ -310,6 +343,17 @@ class TrainingView extends ItemView {
     const b = el.createEl('button', { text: "Create today's log", cls: 'mod-cta training-wide' })
     b.onclick = () => this.plugin.createLog()
     el.createDiv({ text: `Writes ${this.plugin.vaultPath(`logs/${n.date}.md`)} with every line ready; fill in the [ ] as you go.`, cls: 'training-muted training-small' })
+    const skip = el.createEl('button', { text: `Skip ${n.session}`, cls: 'training-wide' })
+    skip.onclick = () => {
+      const m = new Modal(this.app)
+      m.titleEl.setText(`Skip ${n.session}?`)
+      m.contentEl.createEl('p', { text: `Writes ${this.plugin.vaultPath(`logs/${n.date}.md`)} with only the header, so the program moves on to the next session. No weights change.` })
+      const row = m.contentEl.createDiv('modal-button-container')
+      row.createEl('button', { text: 'Cancel' }).onclick = () => m.close()
+      const ok = row.createEl('button', { text: 'Skip', cls: 'mod-warning' })
+      ok.onclick = async () => { m.close(); await this.plugin.skipSession(); this.render() }
+      m.open()
+    }
     const bw = el.createEl('button', { text: 'Log body measurements', cls: 'training-wide' })
     bw.onclick = () => this.plugin.logBody()
   }
