@@ -97,6 +97,8 @@ List fields (`rotation`, `maxes`, `jumps`, `progressions`) take one `- ` item pe
 | round | step that percentage and deload loads round to | 2.5 |
 | next | program file to continue with when this one ends | — |
 
+With `rest` set in the preamble (or on a heading), lines need no `r` of their own: write `r` only where the rest differs. The one exception is an earlier line of a superset, where no `r` means going straight on to the next exercise (see Groups and supersets).
+
 There is no config file. Preamble settings belong to their program only; settings that carry across programs are `!` lines in the logs (see Settings changes). Always enter true maxes; the training max is applied by the app. Olympic lifts usually need `tm100%`.
 
 ## Exercise line
