@@ -18,7 +18,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -81,6 +83,8 @@ import training.app.Step
 import training.app.blocks
 import training.app.focusSteps
 import training.app.innerRest
+import training.app.ladderOf
+import training.app.setLabel
 import training.app.Updater
 import training.syntax.*
 import java.time.LocalDate
@@ -272,6 +276,7 @@ private fun targetText(p: PrescribedLine): String {
             is Target.Distance -> "${fmtNum(t.metres)} m"
             is Target.RpeTarget -> "RPE ${fmtNum(t.rpe)}"
             is Target.Myo -> "myo ${t.target}"
+            is Target.Ladder -> ladderText(t.rungs)
             is Target.Max -> "max reps"
             is Target.OpenTimed -> "open time"
         }
@@ -534,11 +539,14 @@ private fun SessionScreen(vm: SessionViewModel, s: Screen.Session) {
     val pager = rememberPagerState(initialPage = if (vm.focusView) 0 else 1) { 2 }
     val scope = rememberCoroutineScope()
     LaunchedEffect(pager.currentPage) { vm.showFocus(pager.currentPage == 0) }
-    // Done on a set whose result matters asks what was done first; undoing never asks
+    // Done on a set whose result matters asks what was done first; undoing never asks.
+    // Holding Done (quick) logs the set as written, without asking, unless something is missing.
     var asking by remember { mutableStateOf<Step?>(null) }
-    val tick: (Int, Int) -> Unit = { line, set ->
-        val done = s.lines[line].sets[set].done
-        if (!done && asksResult(s.next.lines[line])) asking = Step(line, set) else vm.toggleDone(line, set)
+    val tick: (Int, Int, Boolean) -> Unit = { line, set, quick ->
+        val e = s.lines[line].sets[set]
+        val p = s.next.lines[line]
+        val complete = e.value.isNotBlank() && (!hasLoad(p) || e.load.isNotBlank())
+        if (!e.done && asksResult(p) && !(quick && complete)) asking = Step(line, set) else vm.toggleDone(line, set)
     }
 
     Scaffold(
@@ -690,7 +698,7 @@ private fun asksResult(p: PrescribedLine): Boolean {
     if (p.source.settings.noAsk) return false
     if (p.source.load == null) return false
     return when (p.sets?.targets?.firstOrNull()) {
-        is Target.Reps, is Target.Stages, is Target.Myo, is Target.RpeTarget, is Target.Complex -> true
+        is Target.Reps, is Target.Stages, is Target.Myo, is Target.RpeTarget, is Target.Complex, is Target.Ladder -> true
         else -> false
     }
 }
@@ -708,7 +716,8 @@ private fun ResultSheet(vm: SessionViewModel, s: Screen.Session, st: Step, onClo
     val scope = rememberCoroutineScope()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val withLoad = hasLoad(p)
-    val target = p.sets?.targetFor(st.set)
+    // a ladder rung's target is its planned reps
+    val target = e.ladder?.let { n -> ladderOf(p, n)?.rungs?.getOrNull(e.rung ?: 0)?.let { n2 -> training.syntax.Target.Reps(n2) } } ?: p.sets?.targetFor(st.set)
     val typed = target is Target.Myo || target is Target.Complex // "13+5+3": typed, not picked
     val (lo, hi) = when (target) {
         is Target.Reps -> target.reps to target.reps
@@ -739,7 +748,7 @@ private fun ResultSheet(vm: SessionViewModel, s: Screen.Session, st: Step, onClo
         Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
             Text(p.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Text(
-                "Set ${st.set + 1} of ${s.lines[st.line].sets.size}  ·  target ${targetText(p).substringAfter("× ")}",
+                setLabel(p, s.lines[st.line], st.set) + "  ·  target " + (if (e.ladder != null) "${target?.let { describeTarget(it) }}" else targetText(p).substringAfter("× ")),
                 style = MaterialTheme.typography.bodyMedium, color = muted,
             )
 
@@ -922,7 +931,7 @@ private fun stepText(s: Screen.Session, st: Step): String {
 }
 
 @Composable
-private fun FocusPage(vm: SessionViewModel, s: Screen.Session, tick: (Int, Int) -> Unit) {
+private fun FocusPage(vm: SessionViewModel, s: Screen.Session, tick: (Int, Int, Boolean) -> Unit) {
     val steps = focusSteps(s, vm.skipped)
     val cur = steps.firstOrNull()
     if (cur == null) {
@@ -958,7 +967,7 @@ private fun FocusPage(vm: SessionViewModel, s: Screen.Session, tick: (Int, Int) 
         Text(p.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(4.dp))
         Text(
-            "Set ${cur.set + 1} of ${l.sets.size}",
+            setLabel(p, l, cur.set),
             style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
         )
         // a plain weight is already in the kg field below
@@ -995,10 +1004,13 @@ private fun FocusPage(vm: SessionViewModel, s: Screen.Session, tick: (Int, Int) 
         l.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp)) }
 
         Spacer(Modifier.height(16.dp))
-        val partner = block.firstOrNull { j -> j > cur.line && s.lines[j].sets.getOrNull(cur.set)?.done == false }
+        val round = e.round(cur.set)
+        val partner = block.firstOrNull { j -> j > cur.line && s.lines[j].sets.withIndex().any { (k, x) -> x.round(k) == round && !x.done } }
         val every = p.source.settings.every
+        val rungLeft = e.ladder != null && l.sets.withIndex().any { (k, x) -> k != cur.set && x.ladder == e.ladder && !x.done }
         val after = when {
             every != null -> "next set on the clock"
+            rungLeft -> ladderOf(p, e.ladder!!)?.restAfter(e.rung ?: 0)?.takeIf { it > 0 }?.let { "rest ${durationText(it.toDouble())}" } ?: "next rung"
             partner != null -> innerRest(p)?.let { "rest ${durationText(it.seconds.toDouble())}, then ${s.next.lines[partner].name}" }
                 ?: "then ${s.next.lines[partner].name}"
             p.rest.seconds > 0 -> "rest ${durationText(p.rest.seconds.toDouble())}"
@@ -1018,10 +1030,10 @@ private fun FocusPage(vm: SessionViewModel, s: Screen.Session, tick: (Int, Int) 
                 val now by produceState(System.currentTimeMillis(), sw) { while (true) { value = System.currentTimeMillis(); kotlinx.coroutines.delay(500) } }
                 Text("Stop  ·  " + clockText((now - sw.start) / 1000), style = MaterialTheme.typography.titleMedium)
             } else Text("Start", style = MaterialTheme.typography.titleMedium)
-        } else Button(
-            onClick = { tick(cur.line, cur.set) },
+        } else HoldButton(
+            onClick = { tick(cur.line, cur.set, false) },
+            onHold = { tick(cur.line, cur.set, true) },
             modifier = Modifier.fillMaxWidth().height(64.dp),
-            shape = RoundedCornerShape(20.dp),
         ) {
             // a timed set with the timer on: Done starts the set's countdown
             val timed = vm.timedSets && p.sets?.targets?.let { it.getOrNull(cur.set) ?: it.lastOrNull() } is Target.Timed
@@ -1050,7 +1062,7 @@ private fun FocusPage(vm: SessionViewModel, s: Screen.Session, tick: (Int, Int) 
             val np = s.next.lines[next.line]
             Text(np.name, style = MaterialTheme.typography.titleLarge)
             Text(
-                "Set ${next.set + 1} of ${s.lines[next.line].sets.size}  ·  ${stepText(s, next)}",
+                setLabel(np, s.lines[next.line], next.set) + "  ·  ${stepText(s, next)}",
                 style = MaterialTheme.typography.bodyMedium, color = muted,
             )
             // straight sets: also say which exercise follows them (in a superset, NEXT already names the partner)
@@ -1071,7 +1083,7 @@ private fun UndoButton(vm: SessionViewModel, st: Step) {
 }
 
 @Composable
-private fun ExerciseList(vm: SessionViewModel, s: Screen.Session, tick: (Int, Int) -> Unit) {
+private fun ExerciseList(vm: SessionViewModel, s: Screen.Session, tick: (Int, Int, Boolean) -> Unit) {
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(12.dp),
@@ -1091,7 +1103,7 @@ private fun ExerciseList(vm: SessionViewModel, s: Screen.Session, tick: (Int, In
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LineCard(vm: SessionViewModel, s: Screen.Session, i: Int, p: PrescribedLine, l: LineState, tick: (Int, Int) -> Unit) {
+private fun LineCard(vm: SessionViewModel, s: Screen.Session, i: Int, p: PrescribedLine, l: LineState, tick: (Int, Int, Boolean) -> Unit) {
     val allDone = l.sets.isNotEmpty() && l.sets.all { it.done }
     var lineMenu by remember { mutableStateOf(false) }
     var noteOpen by remember { mutableStateOf(l.note.isNotEmpty()) }
@@ -1125,8 +1137,12 @@ private fun LineCard(vm: SessionViewModel, s: Screen.Session, i: Int, p: Prescri
                         Icon(Icons.Default.MoreVert, "Exercise menu", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     DropdownMenu(expanded = lineMenu, onDismissRequest = { lineMenu = false }) {
-                        DropdownMenuItem(text = { Text("Add a set") }, onClick = { lineMenu = false; vm.addSet(i) })
-                        if (l.sets.size > 1) DropdownMenuItem(text = { Text("Remove last set") }, onClick = { lineMenu = false; vm.removeSet(i) })
+                        val ladder = l.sets.lastOrNull()?.ladder
+                        DropdownMenuItem(text = { Text(if (ladder != null) "Add a ladder" else "Add a set") }, onClick = { lineMenu = false; vm.addSet(i) })
+                        if (if (ladder != null) ladder > 0 else l.sets.size > 1) DropdownMenuItem(
+                            text = { Text(if (ladder != null) "Remove last ladder" else "Remove last set") },
+                            onClick = { lineMenu = false; vm.removeSet(i) },
+                        )
                         DropdownMenuItem(
                             text = { Text(if (noteOpen) "Hide note" else if (l.note.isEmpty()) "Add note" else "Show note") },
                             onClick = { lineMenu = false; noteOpen = !noteOpen },
@@ -1146,6 +1162,7 @@ private fun LineCard(vm: SessionViewModel, s: Screen.Session, i: Int, p: Prescri
                     ?: (if (i != block.last) (innerRest(p)?.let { "Rest ${durationText(it.seconds.toDouble())}, then " } ?: "Then ") + s.next.lines[i + 1].name else null)
                     ?: p.rest.seconds.takeIf { it > 0 }?.let { "Rest ${durationText(it.toDouble())}" },
                 p.miniRest?.let { "Mini-sets ${durationText(it.seconds.toDouble())}" },
+                ladderOf(p, 0)?.let { t -> ladderRestText(t) },
                 p.stage?.let { "Stage $it" },
                 p.source.settings.tempo?.let { "Tempo $it" },
             )
@@ -1186,12 +1203,19 @@ private fun LineCard(vm: SessionViewModel, s: Screen.Session, i: Int, p: Prescri
             // sets
             Spacer(Modifier.height(12.dp))
             val hasLoad = p.source.load != null && p.source.load !is Load.Rpe
+            val ladders = l.sets.mapNotNull { it.ladder }.distinct().size
             l.sets.forEachIndexed { j, e ->
+                // more than one ladder: a small heading above each
+                if (ladders > 1 && e.rung == 0) Text(
+                    "Ladder ${(e.ladder ?: 0) + 1}", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = if (j > 0) 6.dp else 0.dp, bottom = 4.dp),
+                )
                 SetRow(
-                    number = j + 1, entry = e, hasLoad = hasLoad, valueLabel = valueLabel(p),
+                    number = (e.rung ?: j) + 1, entry = e, hasLoad = hasLoad, valueLabel = valueLabel(p),
                     onLoad = { vm.editSet(i, j, load = it) },
                     onValue = { vm.editSet(i, j, value = it) },
-                    onToggle = { tick(i, j) },
+                    onToggle = { tick(i, j, false) },
+                    onHold = { tick(i, j, true) },
                 )
                 if (j < l.sets.lastIndex) Spacer(Modifier.height(6.dp))
             }
@@ -1225,6 +1249,33 @@ private fun LineCard(vm: SessionViewModel, s: Screen.Session, i: Int, p: Prescri
     }
 }
 
+/** "Rungs: rest 30 s → 5 s", "Rungs: rest 20 s", "Rungs: straight on". */
+private fun ladderRestText(t: Target.Ladder): String {
+    val from = t.restFrom ?: return "Rungs: straight on"
+    val to = t.restTo
+    return "Rungs: rest ${durationText(from.seconds)}" + (to?.let { " → ${durationText(it.seconds)}" } ?: "")
+}
+
+/** A filled button like [Button] that also takes a long press: tap = [onClick], hold = [onHold]. */
+@Composable
+private fun HoldButton(onClick: () -> Unit, onHold: () -> Unit, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        modifier = modifier.clip(RoundedCornerShape(20.dp)).combinedClickable(
+            onClickLabel = "Done", onLongClickLabel = "Done as written",
+            onClick = onClick,
+            onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onHold() },
+        ),
+    ) {
+        Row(Modifier.padding(horizontal = 24.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            ProvideTextStyle(MaterialTheme.typography.labelLarge) { content() }
+        }
+    }
+}
+
 @Composable
 private fun SmallAction(text: String, onClick: () -> Unit) {
     TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)) {
@@ -1241,6 +1292,7 @@ private fun SetRow(
     onLoad: (String) -> Unit,
     onValue: (String) -> Unit,
     onToggle: () -> Unit,
+    onHold: () -> Unit,
 ) {
     val bg by animateColorAsState(
         if (entry.done) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent,
@@ -1263,16 +1315,26 @@ private fun SetRow(
         }
         NumberField(entry.value, onValue, valueLabel, Modifier.weight(1f))
         Spacer(Modifier.width(8.dp))
-        OutlinedIconToggleButton(
-            checked = entry.done,
-            onCheckedChange = { onToggle() },
-            border = if (entry.done) null else BorderStroke(hairline, MaterialTheme.colorScheme.outline),
-            colors = IconButtonDefaults.outlinedIconToggleButtonColors(
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                checkedContainerColor = MaterialTheme.colorScheme.primary,
-                checkedContentColor = MaterialTheme.colorScheme.onPrimary,
-            ),
-        ) { Icon(Icons.Default.Check, "Done") }
+        // tap: done (asks what was done where it matters); hold: done as written
+        val haptic = LocalHapticFeedback.current
+        Box(
+            Modifier.padding(4.dp).size(40.dp).clip(CircleShape)
+                .then(
+                    if (entry.done) Modifier.background(MaterialTheme.colorScheme.primary)
+                    else Modifier.border(hairline, MaterialTheme.colorScheme.outline, CircleShape),
+                )
+                .combinedClickable(
+                    onClickLabel = "Done", onLongClickLabel = "Done as written",
+                    onClick = onToggle,
+                    onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onHold() },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Default.Check, "Done",
+                tint = if (entry.done) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

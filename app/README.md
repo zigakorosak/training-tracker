@@ -42,7 +42,7 @@ Programs with `ignore: true` or inside an `ignore` folder are left out.
 Two tabs; swipe or tap, and the app remembers the last one.
 
 **Focus** shows only the set to do now:
-- the exercise, set N of M, and big weight and reps fields;
+- the exercise, set N of M (rung N of M on a ladder), and big weight and reps fields;
 - a **Done** button that says what follows ("rest 2:00", "then Press");
 - the next set below it.
 
@@ -56,6 +56,8 @@ Each card's menu adds or removes a set and opens a note. The top menu switches t
 
 **Entering sets:**
 - Weight and reps start from the plan. Rest-pause sets take `10+5+3+1`.
+- **Hold Done** (or a set's tick) to log the set as written, without the sheet. A set with nothing to log yet (an as-many-reps-as-possible set) still opens it.
+- A ladder (`1x10..1`) shows each rung as its own set, and the log gets one value per ladder (`10..1`, or `10..6` if you stopped).
 - When the plan needs to know what you did (a rep range, double progression, RPE, an as-many-reps-as-possible set), Done opens a sheet with two number wheels, one for the weight and one for the reps. Swipe or tap -/+, or tap the middle number to type.
 - When every set of a weighted lift hits its target, the app asks whether to go up next time or hold.
 - When a lift should go up but has no jump yet, the app asks for the weight. The step from last time is written on the line as its jump (`j2.5`), so it is asked only once.
@@ -63,7 +65,7 @@ Each card's menu adds or removes a set and opens a note. The top menu switches t
 - Lines marked `noask` (neck, grip, prehab), or under a heading marked `noask`, are ticked as written too.
 
 **Rest timer:**
-- Starts when you tick a set; not after the last set of the workout. In a superset it starts after the last exercise of each round, plus any rest written on an earlier line of it. On EMOM lines it counts the interval.
+- Starts when you tick a set; not after the last set of the workout. In a superset it starts after the last exercise of each round, plus any rest written on an earlier line of it. On EMOM lines it counts the interval. Between ladder rungs it runs the rung rest (`(r30..5s)`), or none.
 - Timed sets (`2x15s`): Start counts the set down, vibrates, then runs the rest. Turn this off in Settings.
 - Runs in the background with a quiet notification, then vibrates and alerts when rest is over.
 - The screen stays on during a session.

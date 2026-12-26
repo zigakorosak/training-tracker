@@ -18,8 +18,26 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** One set as shown on screen: what was lifted and done, as text the log syntax understands. */
-data class SetEntry(val load: String, val value: String, val done: Boolean = false)
+/**
+ * One set as shown on screen: what was lifted and done, as text the log syntax understands.
+ * On a ladder line (`1x10..1`) each rung is an entry of its own: [ladder] is the set it belongs to, [rung] its place.
+ */
+data class SetEntry(val load: String, val value: String, val done: Boolean = false, val ladder: Int? = null, val rung: Int? = null) {
+    /** The round this entry is part of: its set, or for a rung its ladder. */
+    fun round(index: Int) = ladder ?: index
+}
+
+/** The ladder of line [p]'s set [set], or null when the line has none. */
+fun ladderOf(p: PrescribedLine, set: Int): Target.Ladder? = p.sets?.targetFor(set) as? Target.Ladder
+
+/** "Set 2 of 3", or for a ladder "Rung 3 of 10" (plus "· ladder 1 of 2" when there are more). */
+fun setLabel(p: PrescribedLine, l: LineState, k: Int): String {
+    val e = l.sets[k]
+    val ladder = e.ladder ?: return "Set ${k + 1} of ${l.sets.size}"
+    val rungs = l.sets.count { it.ladder == ladder }
+    val ladders = l.sets.mapNotNull { it.ladder }.distinct().size
+    return "Rung ${(e.rung ?: 0) + 1} of $rungs" + if (ladders > 1) " · ladder ${ladder + 1} of $ladders" else ""
+}
 
 data class LineState(
     val sets: List<SetEntry>,
@@ -53,9 +71,10 @@ fun blocks(next: NextSession): List<IntRange> {
  */
 fun focusSteps(s: Screen.Session, skipped: List<Int> = emptyList()): List<Step> {
     fun stepsOf(block: IntRange): List<Step> {
-        val rounds = block.maxOf { s.lines[it].sets.size }
+        val rounds = block.maxOf { j -> s.lines[j].sets.withIndex().maxOfOrNull { (k, e) -> e.round(k) + 1 } ?: 0 }
+        // a round: each line's entries of that round in order (one set, or every rung of a ladder)
         return (0 until rounds).flatMap { k ->
-            block.filter { j -> s.lines[j].sets.getOrNull(k)?.done == false }.map { Step(it, k) }
+            block.flatMap { j -> s.lines[j].sets.withIndex().filter { (i, e) -> e.round(i) == k && !e.done }.map { Step(j, it.index) } }
         }
     }
     val bs = blocks(s.next)
@@ -389,8 +408,12 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun defaultState(p: PrescribedLine): LineState {
         val n = p.sets?.count ?: 1
-        return LineState(List(n) { SetEntry(defaultLoad(p, it), defaultValue(p, it)) })
+        return LineState((0 until n).flatMap { ladderEntries(p, it) ?: listOf(SetEntry(defaultLoad(p, it), defaultValue(p, it))) })
     }
+
+    /** Set [set] of a ladder line as one entry per rung, or null when the line is no ladder. */
+    private fun ladderEntries(p: PrescribedLine, set: Int, load: String = defaultLoad(p, set)): List<SetEntry>? =
+        ladderOf(p, set)?.rungs?.mapIndexed { j, n -> SetEntry(load, n.toString(), ladder = set, rung = j) }
 
     // ---- editing --------------------------------------------------------------------------------
 
@@ -408,9 +431,16 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         l.copy(sets = l.sets.mapIndexed { i, e -> if (i == set) e.copy(load = load ?: e.load, value = value ?: e.value) else e })
     }
 
-    fun addSet(line: Int) = updateLine(line) { l ->
-        val last = l.sets.lastOrNull() ?: SetEntry("", "")
-        l.copy(sets = l.sets + last.copy(done = false))
+    fun addSet(line: Int) {
+        val p = (_screen.value as? Screen.Session)?.next?.lines?.getOrNull(line) ?: return
+        updateLine(line) { l ->
+            val last = l.sets.lastOrNull() ?: SetEntry("", "")
+            val n = last.ladder
+            // a ladder line gets one more whole ladder, as planned, at the last weight
+            val more = n?.let { (ladderOf(p, n + 1) ?: ladderOf(p, n))?.rungs }
+                ?.mapIndexed { j, reps -> SetEntry(last.load, reps.toString(), ladder = n + 1, rung = j) }
+            l.copy(sets = l.sets + (more ?: listOf(last.copy(done = false))))
+        }
     }
 
     /**
@@ -432,7 +462,15 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         toggleDone(line, set)
     }
 
-    fun removeSet(line: Int) = updateLine(line) { l -> if (l.sets.size > 1) l.copy(sets = l.sets.dropLast(1)) else l }
+    fun removeSet(line: Int) = updateLine(line) { l ->
+        val last = l.sets.lastOrNull()?.ladder
+        when {
+            // a ladder line drops its last whole ladder, keeping at least one
+            last != null -> if (last > 0) l.copy(sets = l.sets.filter { it.ladder != last }) else l
+            l.sets.size > 1 -> l.copy(sets = l.sets.dropLast(1))
+            else -> l
+        }
+    }
 
     fun setHold(line: Int, hold: Boolean) = updateLine(line) { it.copy(hold = hold) }
 
@@ -456,12 +494,18 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         val lastSet = after.lines.all { l -> l.sets.all { it.done } }
         val p = s.next.lines[line]
         val block = blocks(s.next).first { line in it }
-        val partnerPending = block.any { j -> j > line && s.lines[j].sets.getOrNull(set)?.done == false }
+        val entry = s.lines[line].sets[set]
+        val round = entry.round(set)
+        fun pending(j: Int) = s.lines[j].sets.withIndex().any { (k, e) -> e.round(k) == round && !e.done }
+        val partnerPending = block.any { j -> j > line && pending(j) }
         val every = p.source.settings.every
+        // a ladder rung with rungs still to go: the rung rest, or straight on
+        val rungLeft = entry.ladder != null && s.lines[line].sets.withIndex().any { (k, e) -> k != set && e.ladder == entry.ladder && !e.done }
         val rest: Pair<Long, String>? = when {
             every != null -> every.seconds.toLong() to "${p.name}: next set on the clock"
+            rungLeft -> ladderOf(p, entry.ladder!!)?.restAfter(entry.rung ?: 0)?.takeIf { it > 0 }?.let { it to "Rest, then the next rung" }
             partnerPending -> innerRest(p)?.let { r ->
-                val nextName = s.next.lines[block.first { j -> j > line && s.lines[j].sets.getOrNull(set)?.done == false }].name
+                val nextName = s.next.lines[block.first { j -> j > line && pending(j) }].name
                 r.seconds.toLong() to "Rest, then $nextName"
             }
             p.rest.seconds > 0 -> p.rest.seconds.toLong() to "Rest after ${p.name}"
@@ -557,11 +601,17 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     private fun resultText(p: PrescribedLine, l: LineState): String? {
         if (l.sets.none { it.done }) return null
         val metres = p.sets?.targets?.firstOrNull() is Target.Distance
-        var values = l.sets.map { e ->
+        // a ladder line: one value per ladder, its done rungs as `10..1` or `10+9+7`; a ladder not started is `-`
+        val sets = if (l.sets.any { it.ladder != null }) l.sets.groupBy { it.ladder ?: -1 }.values.map { rungs ->
+            val done = rungs.filter { it.done }
+            val reps = done.map { it.value.trim().toIntOrNull() ?: 0 }
+            SetEntry(rungs.first().load, if (reps.isEmpty()) "" else ladderText(reps), done = done.isNotEmpty())
+        } else l.sets
+        var values = sets.map { e ->
             if (!e.done) "-" else e.value.trim().ifEmpty { "0" }.let { if (metres && it.toDoubleOrNull() != null) "${it}m" else it }
         }
         while (values.size > 2 && values.last() == "-") values = values.dropLast(1)
-        val loads = l.sets.take(values.size).map { it.load.trim() }.filter { it.isNotEmpty() }
+        val loads = sets.take(values.size).map { it.load.trim() }.filter { it.isNotEmpty() }
         val parts = mutableListOf<String>()
         if (loads.isNotEmpty()) parts += "@" + (if (loads.distinct().size == 1) loads[0] else loads.joinToString(","))
         parts += values.joinToString(",")
@@ -589,6 +639,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         if (p.source.load == null || p.source.load is Load.Rpe) return false
         val planned = p.sets?.count ?: return false
         if (l.sets.count { it.done } < planned) return false
+        if (l.sets.any { it.ladder != null && !it.done }) return false
         val r = result(p, l.copy(hold = false)).first ?: return false
         return fullHit(p.source.copy(sets = p.sets, result = r), p.sets)
     }
@@ -776,6 +827,17 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                     is Load.Bodyweight -> "bw" + (if (l.offset > 0) "+${fmtNum(l.offset)}" else if (l.offset < 0) "-${fmtNum(-l.offset)}" else "")
                     else -> ""
                 }
+            }
+            if (base.sets.any { it.ladder != null }) {
+                // a ladder: the logged rungs are done, the ones after them still to do
+                val ladders = (0 until maxOf(p.sets?.count ?: 1, r.sets.size)).flatMap { k ->
+                    val load = loads.getOrElse(k) { loads.lastOrNull() ?: defaultLoad(p, k) }
+                    val plan = ladderEntries(p, k, load) ?: base.sets.filter { it.ladder == k }
+                    val got = (r.sets.getOrNull(k) as? SetResult.Parts)?.parts ?: (r.sets.getOrNull(k) as? SetResult.Reps)?.let { listOf(it.reps) } ?: emptyList()
+                    plan.mapIndexed { j, e -> if (j < got.size) e.copy(value = got[j].toString(), done = true) else e } +
+                        got.drop(plan.size).mapIndexed { j, n -> SetEntry(load, n.toString(), done = true, ladder = k, rung = plan.size + j) }
+                }
+                return@mapIndexed LineState(ladders, hold = r.hold, note = r.note ?: "")
             }
             val done = values.mapIndexed { j, v ->
                 val load = loads.getOrElse(j) { loads.lastOrNull() ?: "" }
