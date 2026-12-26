@@ -57,6 +57,22 @@ sealed interface Target {
     /** `myo10`, `myo10(r20s)`: rest-pause set with activation target. */
     data class Myo(val target: Int, val miniRest: Duration?) : Target
 
+    /**
+     * `20..1`, `1..5..1`, `20..2:2`, `10..1(r30..5s)`: a ladder, one set made of rungs done one after another.
+     * [restFrom]..[restTo] is the rest between rungs, changing evenly from the first gap to the last; none = straight on.
+     */
+    data class Ladder(val rungs: List<Int>, val step: Int = 1, val restFrom: Duration? = null, val restTo: Duration? = null) : Target {
+        /** Rest after rung [rung] (0-based), in whole seconds; 0 after the last rung or with no rest. */
+        fun restAfter(rung: Int): Long {
+            val gaps = rungs.size - 1
+            val from = restFrom ?: return 0
+            if (rung < 0 || rung >= gaps) return 0
+            val to = restTo ?: from
+            val f = if (gaps <= 1) 0.0 else rung.toDouble() / (gaps - 1)
+            return kotlin.math.round(from.seconds + (to.seconds - from.seconds) * f).toLong().coerceAtLeast(0)
+        }
+    }
+
     /** `?`: as many reps as possible (`3x?`, or one set of `3x5,5,?`). */
     data object Max : Target
 

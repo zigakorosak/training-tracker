@@ -3,7 +3,7 @@ package training.syntax
 // Read-only views over a Workspace. These only report numbers: they never label a lift as
 // stalled or suggest a change (see spec, Progression: "The parser never flags stalls").
 
-/** Sets actually done on a log line: one value = every set, N values = N sets; a myo set counts [myoWeight]. */
+/** Sets actually done on a log line: one value = every set, N values = N sets; a myo set or a ladder counts [myoWeight]. */
 fun setsDone(ex: ExerciseLine, myoWeight: Int = 3): Int {
     val res = ex.result ?: return 0
     val spec = ex.sets
@@ -12,7 +12,7 @@ fun setsDone(ex: ExerciseLine, myoWeight: Int = 3): Int {
         res.sets.size == 1 && res.sets[0] != SetResult.Missed && spec?.count != null -> spec.count
         else -> res.sets.count { it != SetResult.Missed }
     }
-    val myo = spec?.targets?.any { it is Target.Myo } == true
+    val myo = spec?.targets?.any { it is Target.Myo || it is Target.Ladder } == true
     return if (myo) n * myoWeight else n
 }
 

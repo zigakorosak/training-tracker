@@ -41,6 +41,7 @@ private fun formLine(ex: ExerciseLine): FormLine {
         when (val t = spec?.targetFor(i)) {
             is Target.Reps -> t.reps.toString()
             is Target.Complex -> t.parts.joinToString("+")
+            is Target.Ladder -> ladderText(t.rungs)
             is Target.Timed -> fmtDuration(Duration(t.seconds))
             is Target.Distance -> "${fmtNum(t.metres)}m"
             else -> ""

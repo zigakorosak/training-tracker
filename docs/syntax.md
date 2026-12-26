@@ -22,7 +22,7 @@ A folder named `ignore` anywhere inside (`logs/ignore/`, `programs/ignore/old/`)
 - [Program preamble](#program-preamble)
 - [Exercise line](#exercise-line): groups and supersets, alternatives, timed groups
 - [Load](#load)
-- [Sets, reps and RPE](#sets-reps-and-rpe): rest-pause sets, rep stages
+- [Sets, reps and RPE](#sets-reps-and-rpe): rest-pause sets, ladders, rep stages
 - [Modifiers and comments](#modifiers-and-comments)
 - [History and jumps](#history-and-jumps)
 - [Progression](#progression)
@@ -219,6 +219,7 @@ Sets are always written `Nx` followed by one value or exactly N comma-separated 
 | `3x5rpe9` | up to 5 reps, stop at RPE 9 |
 | `3x5rpe9,5rpe9,3` | RPE cap per set; applies only where written |
 | `2xmyo10` | rest-pause sets, activation target 10 (see Rest-pause sets) |
+| `1x10..1` | a ladder: 10, 9, 8 … 1 in a row (see Ladders) |
 
 `?` as a set value means as many reps as possible: the log records what was done (`[@bw 12,10,9]`). It never blocks progression and never triggers it on its own: in `3x5,5,?` the line steps up when the 5s are hit and the `?` set is done; a line of only `?` sets (`3x?`) keeps its weight until changed by hand. Not to be confused with `?x`, an open number of sets.
 
@@ -235,6 +236,28 @@ Sets are always written `Nx` followed by one value or exactly N comma-separated 
 - Double progression looks only at the activation sets: the load goes up when every activation set reaches the target. Mini-sets are recorded but never decide progression.
 - The log joins the activation set and its mini-sets with `+`, one value per rest-pause set: `[@50 10+5+3+1,8+4+2+1]`. A `myo` line is never a complex, so `+` is unambiguous.
 - For volume, one rest-pause set counts as 3 sets.
+
+### Ladders
+
+`..` makes each set a ladder: rungs done one after another with the same load, the reps changing by one each rung (a down set, a countdown).
+
+| Syntax | Meaning |
+| --- | --- |
+| `1x10..1` | one ladder: 10, 9, 8 … 1 |
+| `2x10..1` | two ladders; `r` on the line is the rest between them |
+| `1x20..10` | stop at 10 |
+| `1x1..10` | up |
+| `1x1..5..1` | pyramid: 1 … 5 … 1 |
+| `1x20..2:2` | steps of 2: 20, 18 … 2; the run must land on its end |
+| `1x10..1(r20s)` | 20 s rest between rungs |
+| `1x10..1(r30..5s)` | rest between rungs from 30 s after the first to 5 s before the last, evenly, rounded to the second |
+| `1x10..1 e1min` | each rung starts on the clock |
+
+- No rest between rungs by default: straight on.
+- A ladder line takes only ladders: one for every set or one per set (`2x10..1,8..1`). `-` stays rep stages (`3x8-12`).
+- Double progression: the load goes up when every rung of every ladder is done; `phold` (or `p0`) keeps it.
+- The log has one value per ladder: `[@bw 10..1]` for a full ladder, `[@bw 10..4]` when it stopped at 4, `[@bw 10+9+7]` for rungs that are not a run. The app writes it this way.
+- For volume, one ladder counts as 3 sets, however many rungs.
 
 ### Rep stages
 
@@ -401,6 +424,7 @@ D. Back Squat @ 3x10 [Leg Press @140 10,10,9]
 - A session counts, and moves the program on, when at least one of its lines is done. A log that was created and never filled in is still a plan, so the same session stays next. A header with no exercise lines (`# 2026-12-07 B`) marks that session as done. The app's **Skip session** writes one, tagged: `# 2026-12-07 B #skipped`; weights stay where they were.
 - Make/miss is per rep: `o` made, `x` missed; complexes in complex order.
 - Rest-pause sets log as activation + mini-sets: `[@50 10+5+3+1]`.
+- Ladders log one value per ladder: `[@bw 10..1,10..6]`.
 - Loads are stored resolved (kg), so later max changes never alter history.
 - `hold` records a hold decision; a full hit without it means the weight was increased.
 - A name before the first token means a substitute: results count for the substitute's history, and the programmed exercise treats the session as skipped.
@@ -548,7 +572,7 @@ Tags are Obsidian-style `#word` tokens; where a tag is written decides what it d
 - A tag ends at whitespace; case does not matter; `-` and `_` are allowed.
 - Nested tags use `/` (`#pain/knee`); filtering on `#pain` finds all of them. A token starting with `#` is always a tag, so this never clashes with waves.
 - `#` followed by a space is a markdown heading, never a tag.
-- Volume counting: each muscle tag gets one full set per completed set, no fractions; a rest-pause (`myo`) set counts as 3. Tag only primary movers.
+- Volume counting: each muscle tag gets one full set per completed set, no fractions; a rest-pause (`myo`) set or a ladder counts as 3. Tag only primary movers.
 - Program-line tags are copied into every log line, like the rest of the prescription. They are sticky: once an exercise has muscle tags, later lines without tags reuse the latest ones from the logs. Writing new tags replaces the old set; #none clears it. `!tags Name #a #b` sets them without a log line, for exercises outside any program (e.g. legacy logs); `!tags Name #none` marks an exercise as counting toward no muscle, such as technique or weightlifting work. Only tags outside \[ \] count as muscle tags, so state tags like #pain/knee never become sticky.
 - Untagged programs simply have no volume view.
 - Tags on individual sets are not supported.

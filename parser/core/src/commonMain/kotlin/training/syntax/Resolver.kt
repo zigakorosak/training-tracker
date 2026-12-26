@@ -512,6 +512,11 @@ fun fullHit(ex: ExerciseLine, target: SetSpec? = ex.sets): Boolean {
         when (val t = spec.targetFor(i)) {
             is Target.Reps -> reps(v) >= t.reps
             is Target.Myo -> reps(v) >= t.target
+            is Target.Ladder -> when (v) {
+                is SetResult.Parts -> v.parts.size >= t.rungs.size && t.rungs.withIndex().all { (k, n) -> v.parts[k] >= n }
+                is SetResult.Reps -> t.rungs.size == 1 && v.reps >= t.rungs[0]
+                else -> false
+            }
             is Target.Max -> reps(v) >= 1 // a max-rep set among others counts once it's done
             is Target.Complex -> when (v) {
                 is SetResult.MakeMiss -> 'x' !in v.marks

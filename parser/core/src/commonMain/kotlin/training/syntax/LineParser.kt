@@ -198,6 +198,9 @@ fun parseSets(word: String, line: Int, r: Reporter): SetSpec? {
     if (targets.size > 1 && targets.any { it is Target.Myo }) {
         r.error(line, "$word: give one myo target for all sets")
     }
+    if (targets.any { it is Target.Ladder } && !targets.all { it is Target.Ladder }) {
+        r.error(line, "$word: a ladder line takes only ladders (10..1), one or one per set")
+    }
     return SetSpec(count, open, inherited, targets)
 }
 
@@ -206,6 +209,52 @@ private val reCap = Regex("""^(\d+)rpe($NUM)$""")
 private val reRange = Regex("""^(\d+)-(\d+)$""")
 private val reComplex = Regex("""^\d+(\+\d+)+$""")
 private val reMyo = Regex("""^myo(\d+)?(?:\((.*)\))?$""")
+private val reLadder = Regex("""^(\d+(?:\.\.\d+)+)(?::(\d+))?(?:\((.*)\))?$""")
+
+/** Rungs of `20..1`, `1..5..1`, `20..2` with [step]; null (and an error) when a run does not land on its end. */
+internal fun ladderRungs(ends: List<Int>, step: Int, v: String, line: Int, r: Reporter): List<Int>? {
+    if (step < 1) { r.error(line, "ladder step must be 1 or more: $v"); return null }
+    if (ends.any { it < 1 }) { r.error(line, "ladder rungs must be 1 or more: $v"); return null }
+    val out = mutableListOf(ends[0])
+    for ((a, b) in ends.zipWithNext()) {
+        if (a == b) { r.error(line, "ladder repeats $a: $v"); return null }
+        if ((a - b) % step != 0) { r.error(line, "ladder $a..$b does not land on $b in steps of $step: $v"); return null }
+        val d = if (b > a) step else -step
+        var x = a
+        while (x != b) { x += d; out += x }
+    }
+    return out
+}
+
+/** `r30s`, `r30..5s`, `r1min..30s`: rest between rungs; a bare first number takes the unit of the second. */
+private fun ladderRest(arg: String): Pair<Duration, Duration?>? {
+    if (!arg.startsWith("r")) return null
+    val parts = arg.substring(1).split("..")
+    if (parts.size > 2) return null
+    val unit = Regex("""[a-z]+$""").find(parts.last())?.value ?: ""
+    val from = parseDuration(if (parts.size == 2 && parts[0].toDoubleOrNull() != null) parts[0] + unit else parts[0]) ?: return null
+    val to = if (parts.size == 2) parseDuration(parts[1]) ?: return null else null
+    return from to to
+}
+
+/** Rungs of a logged ladder (`10..1`, `20..2:2`), or null if [v] is not one. */
+internal fun loggedLadder(v: String, line: Int, r: Reporter): List<Int>? {
+    val m = reLadder.matchEntire(v) ?: return null
+    if (m.groupValues[3].isNotEmpty()) return null
+    return ladderRungs(m.groupValues[1].split("..").map { it.toInt() }, m.groupValues[2].toIntOrNull() ?: 1, v, line, r)
+}
+
+/** A ladder as written: `10..1`, `1..5..1`, `20..2:2`; rungs that are no ladder are joined with `+`. */
+fun ladderText(rungs: List<Int>): String {
+    if (rungs.size < 3) return rungs.joinToString("+")
+    val diffs = rungs.zipWithNext { a, b -> b - a }
+    val step = kotlin.math.abs(diffs[0])
+    if (step == 0 || diffs.any { kotlin.math.abs(it) != step }) return rungs.joinToString("+")
+    val ends = mutableListOf(rungs[0])
+    for (i in 1 until rungs.size - 1) if ((diffs[i - 1] > 0) != (diffs[i] > 0)) ends += rungs[i]
+    ends += rungs.last()
+    return ends.joinToString("..") + (if (step > 1) ":$step" else "")
+}
 
 fun parseTarget(v: String, line: Int, r: Reporter): Target? {
     val s = v.lowercase()
@@ -220,6 +269,17 @@ fun parseTarget(v: String, line: Int, r: Reporter): Target? {
         return Target.Stages(lo, hi)
     }
     if (reComplex.matches(s)) return Target.Complex(s.split('+').map { it.toInt() })
+    reLadder.matchEntire(s)?.let {
+        val step = it.groupValues[2].toIntOrNull() ?: 1
+        val rungs = ladderRungs(it.groupValues[1].split("..").map { n -> n.toInt() }, step, v, line, r) ?: return null
+        val arg = it.groupValues[3]
+        var rest: Pair<Duration, Duration?>? = null
+        if (arg.isNotEmpty()) {
+            rest = ladderRest(arg)
+            if (rest == null) r.error(line, "bad ladder argument: ($arg), expected (r30s) or (r30..5s)")
+        }
+        return Target.Ladder(rungs, step, rest?.first, rest?.second)
+    }
     Regex("""^rpe($NUM)$""").matchEntire(s)?.let { return Target.RpeTarget(it.groupValues[1].toDouble()) }
     reMyo.matchEntire(s)?.let {
         if (it.groupValues[1].isEmpty()) { r.error(line, "myo needs a target: myo10"); return null }
@@ -386,6 +446,7 @@ private fun parseSetResult(v: String, line: Int, r: Reporter): SetResult? {
     if (v == "-") return SetResult.Missed
     if (v.toIntOrNull() != null) return SetResult.Reps(v.toInt())
     if (reParts.matches(v)) return SetResult.Parts(v.split('+').map { it.toInt() })
+    if (".." in v) return loggedLadder(v, line, r)?.let { SetResult.Parts(it) } ?: run { r.error(line, "bad logged ladder: $v"); null }
     if (reMarks.matches(v)) return SetResult.MakeMiss(v)
     Regex("""^($NUM)(s|sec|min|h)$""").matchEntire(v)?.let { return SetResult.Timed(parseDuration(v)!!.seconds) }
     Regex("""^($NUM)(m|km)$""").matchEntire(v)?.let {

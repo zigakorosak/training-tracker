@@ -132,6 +132,7 @@ fun describeTarget(t: Target): String = when (t) {
     is Target.Distance -> "${fmtNum(t.metres)}m"
     is Target.RpeTarget -> "rpe${fmtNum(t.rpe)}"
     is Target.Myo -> "myo${t.target}"
+    is Target.Ladder -> ladderText(t.rungs)
     Target.Max -> "max"
     is Target.OpenTimed -> "?${t.unit}"
 }
